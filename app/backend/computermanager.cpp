@@ -1632,7 +1632,8 @@ private:
 
         // Create initial newComputer using HTTP serverinfo with no pinned cert
         auto newComputer = std::make_unique<NvComputer>(http, serverInfo);
-        if (newComputer->uuid.trimmed().isEmpty()) {
+        if (!NvComputer::isValidUuid(newComputer->uuid)) {
+            qWarning() << "Rejecting host with invalid UUID from" << m_Address.toString();
             if (!m_Mdns)
                 emit computerAddCompleted(false, false);
             return;

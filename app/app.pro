@@ -364,6 +364,7 @@ HEADERS += \
     backend/computermanager.h \
     backend/mdnsservicewatcher.h \
     backend/boxartmanager.h \
+    backend/boxartpath.h \
     backend/richpresencemanager.h \
     cli/commandlineparser.h \
     cli/listapps.h \

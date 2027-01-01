@@ -56,6 +56,8 @@ public:
     void
     setRemoteAddress(QHostAddress);
 
+    static bool isValidUuid(const QString& uuid);
+
     bool update(const NvComputer& that, bool updateEasyTierAddress = false);
 
     bool

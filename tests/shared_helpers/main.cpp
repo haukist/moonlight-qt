@@ -1,3 +1,4 @@
+#include "backend/boxartpath.h"
 #include "backend/pairedcertificate.h"
 #include "backend/nvaddress.h"
 #include "settings/compatfetcher.h"
@@ -229,6 +230,72 @@ int main(int argc, char* argv[])
     ok &= require(
         !PairedCertificate::canIgnoreErrors(pinned, { QSslError(QSslError::NoPeerCertificate) }),
         QStringLiteral("TLS errors without a certificate must not be ignored"), err);
+
+    for (const char* validUuid :
+         { "550e8400-e29b-41d4-a716-446655440000", "test-host", "0123456789ABCDEF", "host_1" }) {
+        ok &= require(BoxArtPath::isSafeHostUuid(QString::fromLatin1(validUuid)),
+                      QStringLiteral("valid host UUID must be accepted: %1").arg(validUuid), err);
+    }
+    for (const char* invalidUuid :
+         { "", ".", "..", "../victim", "a/b", "a\\b", "/tmp/victim", "C:victim", "-leading",
+           "host\n", "host id" }) {
+        ok &= require(!BoxArtPath::isSafeHostUuid(QString::fromLatin1(invalidUuid)),
+                      QStringLiteral("unsafe host UUID must be rejected: %1").arg(invalidUuid),
+                      err);
+    }
+
+    QTemporaryDir boxArtSandbox;
+    ok &= require(boxArtSandbox.isValid(), QStringLiteral("box art sandbox directory"), err);
+    if (boxArtSandbox.isValid()) {
+        const QDir sandbox(boxArtSandbox.path());
+        const QString cachePath = sandbox.filePath(QStringLiteral("boxart"));
+        const QString victimPath = sandbox.filePath(QStringLiteral("victim"));
+        ok &= require(QDir().mkpath(cachePath) && QDir().mkpath(victimPath),
+                      QStringLiteral("create box art cache and sibling victim directory"), err);
+        QFile victimMarker(QDir(victimPath).filePath(QStringLiteral("keep.txt")));
+        ok &= require(victimMarker.open(QIODevice::WriteOnly) && victimMarker.write("keep") == 4,
+                      QStringLiteral("write victim sentinel file"), err);
+        victimMarker.close();
+
+        const QDir cacheDir(cachePath);
+        const QString traversalUuid = QStringLiteral("../victim");
+        const QString hashedPath = BoxArtPath::filePathFor(cacheDir, traversalUuid, 42);
+        const QString canonicalCache = QFileInfo(cachePath).canonicalFilePath();
+        ok &= require(!hashedPath.isEmpty() &&
+                          QFileInfo(hashedPath).dir().canonicalPath().startsWith(canonicalCache +
+                                                                                 QLatin1Char('/')),
+                      QStringLiteral("hashed box art path stays inside cache directory"), err);
+        BoxArtPath::deleteCacheFor(cacheDir, traversalUuid);
+        BoxArtPath::deleteCacheFor(cacheDir, QStringLiteral(".."));
+        BoxArtPath::deleteCacheFor(cacheDir, victimPath);
+        ok &= require(QFileInfo::exists(victimMarker.fileName()),
+                      QStringLiteral("traversal and absolute UUIDs must never delete outside cache"),
+                      err);
+
+        const QString normalUuid = QStringLiteral("550e8400-e29b-41d4-a716-446655440000");
+        const QString normalFile = BoxArtPath::filePathFor(cacheDir, normalUuid, 7);
+        QFile artFile(normalFile);
+        ok &= require(artFile.open(QIODevice::WriteOnly) && artFile.write("png") == 3,
+                      QStringLiteral("write normal hashed box art file"), err);
+        artFile.close();
+        const QString legacyDir = cacheDir.filePath(normalUuid);
+        ok &= require(QDir().mkpath(legacyDir), QStringLiteral("create legacy box art dir"), err);
+        BoxArtPath::deleteCacheFor(cacheDir, normalUuid);
+        ok &= require(!QFileInfo::exists(QFileInfo(normalFile).absolutePath()) &&
+                          !QFileInfo::exists(legacyDir),
+                      QStringLiteral("deleteCacheFor removes hashed and safe legacy cache dirs"),
+                      err);
+
+#ifdef Q_OS_UNIX
+        const QString symlinkUuid = QStringLiteral("symlink-host");
+        const QString symlinkPath = cacheDir.filePath(symlinkUuid);
+        ok &= require(QFile::link(victimPath, symlinkPath),
+                      QStringLiteral("create symlink inside cache dir"), err);
+        BoxArtPath::deleteCacheFor(cacheDir, symlinkUuid);
+        ok &= require(QFileInfo::exists(victimMarker.fileName()),
+                      QStringLiteral("deleteCacheFor must not follow symlinks out of cache"), err);
+#endif
+    }
 
     if (ok) {
         QTextStream(stdout) << "shared_helpers=passed\n";
