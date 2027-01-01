@@ -1,8 +1,12 @@
 // moonlight-usbd `list --json` 输出 → QVariantMap 设备表的纯函数解析测试。
 // 不 spawn helper，Windows/Linux 开发机可跑（helper 本身只在 macOS 构建）。
 #include "../../app/backend/usbforwardingbackend.h"
+#include "../../app/backend/usbforwardinglocalserver.h"
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QVariantMap>
 
 // wm.cpp 拖入 SDL/X11 依赖，这里用桩替代（非 Wayland 平台真实现同样返回 false）。
@@ -133,6 +137,38 @@ int main(int argc, char** argv)
         }
     }
 
-    qInfo() << "PASS helper list parsing and Windows runas identifier validation";
+#ifndef QT_DEBUG
+    {
+        QTemporaryDir fakeDir;
+        if (!fakeDir.isValid()) {
+            return 12;
+        }
+        const QString fakeHelper = QDir(fakeDir.path()).filePath(QStringLiteral("moonlight-usbd"));
+        QFile f(fakeHelper);
+        if (!f.open(QIODevice::WriteOnly) || f.write("#!/bin/sh\n") <= 0) {
+            return 13;
+        }
+        f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        f.close();
+
+        const QByteArray savedEnv = qgetenv("MOONLIGHT_USB_HELPER");
+        const QString savedCwd = QDir::currentPath();
+        qputenv("MOONLIGHT_USB_HELPER", fakeHelper.toLocal8Bit());
+        QDir::setCurrent(fakeDir.path());
+        const QString located = UsbForwardingLocalServer::locateHelper();
+        QDir::setCurrent(savedCwd);
+        if (savedEnv.isNull()) {
+            qunsetenv("MOONLIGHT_USB_HELPER");
+        } else {
+            qputenv("MOONLIGHT_USB_HELPER", savedEnv);
+        }
+        if (located == QFileInfo(fakeHelper).canonicalFilePath()) {
+            qWarning() << "release locateHelper must ignore MOONLIGHT_USB_HELPER and CWD:" << located;
+            return 14;
+        }
+    }
+#endif
+
+    qInfo() << "PASS helper list parsing, Windows runas validation, and helper path hardening";
     return 0;
 }

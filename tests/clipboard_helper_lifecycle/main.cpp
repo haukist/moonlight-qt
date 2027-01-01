@@ -3,7 +3,11 @@
 #include "streaming/clipboardipc.h"
 #include "backend/identitymanager.h"
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QThread>
 #include <SDL.h>
@@ -190,6 +194,41 @@ public:
             qunsetenv(probeVariable);
         } else {
             qputenv(probeVariable, savedProbe);
+        }
+#endif
+#ifndef QT_DEBUG
+        {
+            QTemporaryDir fakeDir;
+            check(fakeDir.isValid(), "create temporary directory for helper lookup check");
+            if (fakeDir.isValid()) {
+#ifdef Q_OS_WIN
+                const QString helperName = QStringLiteral("moonlight-clipboard-helper.exe");
+#else
+                const QString helperName = QStringLiteral("moonlight-clipboard-helper");
+#endif
+                const QString fakeHelper = QDir(fakeDir.path()).filePath(helperName);
+                QFile f(fakeHelper);
+                check(f.open(QIODevice::WriteOnly) && f.write("#!/bin/sh\n") > 0,
+                      "create fake clipboard helper in temp dir");
+                f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                 QFileDevice::ExeOwner);
+                f.close();
+
+                const QByteArray savedEnv = qgetenv("MOONLIGHT_CLIPBOARD_HELPER");
+                const QString savedCwd = QDir::currentPath();
+                qputenv("MOONLIGHT_CLIPBOARD_HELPER", fakeHelper.toLocal8Bit());
+                QDir::setCurrent(fakeDir.path());
+                ClipboardHelperClient client(nullptr);
+                const QString located = client.findHelperExecutable();
+                QDir::setCurrent(savedCwd);
+                if (savedEnv.isNull()) {
+                    qunsetenv("MOONLIGHT_CLIPBOARD_HELPER");
+                } else {
+                    qputenv("MOONLIGHT_CLIPBOARD_HELPER", savedEnv);
+                }
+                check(located != QFileInfo(fakeHelper).canonicalFilePath(),
+                      "release clipboard helper lookup ignores MOONLIGHT_CLIPBOARD_HELPER and CWD");
+            }
         }
 #endif
         return ok;

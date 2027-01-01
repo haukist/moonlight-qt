@@ -29,23 +29,35 @@ QString UsbForwardingLocalServer::locateHelper()
 {
     const QString helperName = QStringLiteral("moonlight-usbd");
 
-    QString envPath = QString::fromLocal8Bit(qgetenv("MOONLIGHT_USB_HELPER"));
-    if (!envPath.isEmpty() && QFileInfo::exists(envPath)) {
-        return envPath;
+    const auto isTrustedHelperFile = [](const QString& path) {
+        const QFileInfo info(path);
+        return info.exists() && info.isFile() && info.isExecutable() && !info.isSymLink()
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+               && !info.isJunction()
+#endif
+            ;
+    };
+
+#ifdef QT_DEBUG
+    const QString envPath = QString::fromLocal8Bit(qgetenv("MOONLIGHT_USB_HELPER"));
+    if (!envPath.isEmpty() && isTrustedHelperFile(envPath)) {
+        return QFileInfo(envPath).canonicalFilePath();
     }
+#endif
 
     const QString appDir = QCoreApplication::applicationDirPath();
-    const QStringList candidates = {
+    QStringList candidates = {
         QDir(appDir).filePath(helperName),
-        QDir(appDir).filePath(QStringLiteral("../usb-helper/build/moonlight-usbd")),
-        QDir(appDir).filePath(QStringLiteral("../../usb-helper/build/moonlight-usbd")),
-        QDir(QDir::currentPath()).filePath(helperName)
     };
+#ifdef QT_DEBUG
+    candidates << QDir(appDir).filePath(QStringLiteral("../usb-helper/build/moonlight-usbd"))
+               << QDir(appDir).filePath(QStringLiteral("../../usb-helper/build/moonlight-usbd"));
+#endif
 
     for (const QString& candidate : candidates) {
         const QString cleanPath = QDir::cleanPath(candidate);
-        if (QFileInfo::exists(cleanPath)) {
-            return cleanPath;
+        if (isTrustedHelperFile(cleanPath)) {
+            return QFileInfo(cleanPath).canonicalFilePath();
         }
     }
 
