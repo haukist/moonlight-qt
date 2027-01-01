@@ -439,15 +439,23 @@ public:
             handle = m_OpenHandles.value(fi->fh);
         }
 
+        if (size == 0) {
+            return 0;
+        }
+
         const quint32 readSize = static_cast<quint32>(qMin<quint64>(static_cast<quint64>(size), 1024ULL * 1024ULL));
         ReadResult result = m_Vfs->read(handle, static_cast<quint64>(offset), readSize);
         if (!result.ok()) {
             return -errnoForError(result.error);
         }
-        if (!result.data.isEmpty()) {
-            memcpy(buf, result.data.constData(), static_cast<size_t>(result.data.size()));
+        if (static_cast<quint64>(result.data.size()) > static_cast<quint64>(readSize)) {
+            return -EIO;
         }
-        return result.data.size();
+        const size_t toCopy = qMin<size_t>(size, static_cast<size_t>(result.data.size()));
+        if (toCopy > 0) {
+            memcpy(buf, result.data.constData(), toCopy);
+        }
+        return static_cast<int>(toCopy);
     }
 
     int release(const char*, struct fuse_file_info* fi)

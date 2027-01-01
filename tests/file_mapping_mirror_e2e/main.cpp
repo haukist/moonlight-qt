@@ -1,6 +1,7 @@
 #include "mount/macos_finder_mirror_provider.h"
 #include "mount/mount_coordinator.h"
 #include "mount/windows_explorer_mirror_provider.h"
+#include "vfs/protocol_remote_vfs.h"
 #include "vfs/remote_vfs.h"
 
 #include <QCoreApplication>
@@ -216,6 +217,67 @@ bool verifyCoordinatorStopsAfterNativeMount(const MountRequest& request, QTextSt
     ok &= require(fallbackProvider->mountCalls() == 0, QStringLiteral("fallback provider was called after native mount succeeded"), err);
     return ok;
 }
+
+class OversizedReadProtocolClient final : public ProtocolClient
+{
+public:
+    Capability fetchCapability(int) override { return {}; }
+    Error connectSession(const Capability&, int) override { return Error::none(); }
+    QList<RemoteMapping> mappings() const override { return {}; }
+    ListResult list(const QString&, const QString&, int) override { return {}; }
+
+    StatResult stat(const QString&, const QString&, int) override
+    {
+        StatResult result;
+        result.stat.exists = true;
+        result.stat.directory = false;
+        result.stat.size = 64;
+        return result;
+    }
+
+    ReadResult read(const QString&, const QString&, quint64, quint32 length, int) override
+    {
+        ReadResult result;
+        if (m_Oversized) {
+            result.data = QByteArray(static_cast<int>(length) + 16, 'A');
+        } else {
+            result.data = QByteArray(static_cast<int>(length), 'B');
+        }
+        return result;
+    }
+
+    void setOversized(bool oversized) { m_Oversized = oversized; }
+
+private:
+    bool m_Oversized = false;
+};
+
+bool verifyProtocolRemoteVfsRejectsOversizedRead(QTextStream& err)
+{
+    auto client = std::make_shared<OversizedReadProtocolClient>();
+    ProtocolRemoteVfs vfs(client, 1000);
+    const VfsItemId itemId = ProtocolRemoteVfs::nodeId(QStringLiteral("docs"), QStringLiteral("sample.bin"));
+    OpenResult opened = vfs.open(itemId);
+
+    bool ok = true;
+    ok &= require(opened.ok(), QStringLiteral("ProtocolRemoteVfs failed to open sample.bin"), err);
+    if (!opened.ok()) {
+        return false;
+    }
+
+    client->setOversized(false);
+    ReadResult exact = vfs.read(opened.handle, 0, 16);
+    ok &= require(exact.ok() && exact.data.size() == 16,
+                  QStringLiteral("ProtocolRemoteVfs rejected exact-length read"), err);
+
+    client->setOversized(true);
+    ReadResult oversized = vfs.read(opened.handle, 0, 16);
+    ok &= require(!oversized.ok() && oversized.error.kind == ErrorKind::Internal && oversized.data.isEmpty(),
+                  QStringLiteral("ProtocolRemoteVfs did not reject oversized read response"), err);
+
+    vfs.close(opened.handle);
+    return ok;
+}
 } // namespace
 
 int main(int argc, char* argv[])
@@ -239,6 +301,9 @@ int main(int argc, char* argv[])
     request.vfs = vfs;
 
     if (!verifyCoordinatorStopsAfterNativeMount(request, err)) {
+        return 1;
+    }
+    if (!verifyProtocolRemoteVfsRejectsOversizedRead(err)) {
         return 1;
     }
 

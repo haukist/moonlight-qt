@@ -211,7 +211,22 @@ FileMapping::ReadResult FileMappingProtocolAdapter::read(const QString& mappingI
         return result;
     }
 
-    result.data = QByteArray::fromBase64(rpc.reply.value(QStringLiteral("data")).toString().toUtf8());
+    const QJsonValue dataValue = rpc.reply.value(QStringLiteral("data"));
+    if (!dataValue.isUndefined() && !dataValue.isString()) {
+        result.error = FileMapping::Error::make(FileMapping::ErrorKind::Internal,
+                                                QStringLiteral("Host returned invalid file data"));
+        return result;
+    }
+
+    QByteArray decoded = QByteArray::fromBase64(dataValue.toString().toUtf8());
+    if (static_cast<quint64>(decoded.size()) > static_cast<quint64>(length)) {
+        result.error = FileMapping::Error::make(
+            FileMapping::ErrorKind::Internal,
+            QStringLiteral("Host returned more file data than requested"));
+        return result;
+    }
+
+    result.data = std::move(decoded);
     return result;
 }
 
