@@ -39,8 +39,8 @@ jobs:
           curl -fsSL https://packages.lunarg.com/lunarg-signing-key-pub.asc \
             | sudo gpg --dearmor -o /usr/share/keyrings/lunarg-archive-keyring.gpg
           curl -fsSL https://packages.lunarg.com/vulkan/1.4.313/lunarg-vulkan-1.4.313-jammy.list \
-            | sed -E -e 's|^deb \[([^]]+)\]|deb [\1 signed-by=/usr/share/keyrings/lunarg-archive-keyring.gpg]|' \
-                     -e 's|^deb ([^[])|deb [signed-by=/usr/share/keyrings/lunarg-archive-keyring.gpg] \1|' \
+            | sed -E -e 's|^(deb(-src)?) \[([^]]+)\]|\1 [\3 signed-by=/usr/share/keyrings/lunarg-archive-keyring.gpg]|' \
+                     -e 's|^(deb(-src)?) ([^[])|\1 [signed-by=/usr/share/keyrings/lunarg-archive-keyring.gpg] \3|' \
             | sudo tee /etc/apt/sources.list.d/lunarg-vulkan-1.4.313-jammy.list >/dev/null
           sudo apt update
           sudo apt install -y python3-pip nasm libgbm-dev libdrm-dev libfreetype-dev libasound2-dev \
