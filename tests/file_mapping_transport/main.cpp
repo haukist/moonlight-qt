@@ -1,12 +1,15 @@
 #include "backend/identitymanager.h"
 #include "backend/nvcomputer.h"
 #include "backend/pairedcertificate.h"
+#include "logredaction.h"
 #include "streaming/filemappingclient.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QMutex>
 #include <QSettings>
@@ -21,6 +24,11 @@
 #include <atomic>
 #include <future>
 #include <memory>
+
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 extern "C" const char* LiGetLaunchUrlQueryParameters(void)
 {
@@ -334,12 +342,132 @@ int main(int argc, char* argv[])
     settings.setValue("key", QByteArray("invalid private key"));
     settings.setValue("uniqueid", "test-client");
     const auto sslConfig = IdentityManager::get()->getSslConfig();
+    settings.sync();
     const QSslCertificate storedCert(settings.value("certificate").toByteArray());
     if (!require(!storedCert.isNull() && storedCert != QSslCertificate(fixture("server.pem")) &&
                      sslConfig.localCertificate() == storedCert && !sslConfig.privateKey().isNull(),
                  QStringLiteral("regenerated client credentials replace the cached certificate"),
                  err)) {
         return 1;
+    }
+    if (!require(!settings.contains("key"),
+                 QStringLiteral("plaintext private key is not persisted in QSettings"), err)) {
+        return 1;
+    }
+
+    const QByteArray generatedCert = IdentityManager::get()->getCertificate();
+    const QByteArray generatedKey = IdentityManager::get()->getPrivateKey();
+
+#ifdef Q_OS_UNIX
+    const QFileInfo settingsInfo(settings.fileName());
+    const QString keyFilePath =
+        settingsInfo.dir().filePath(settingsInfo.completeBaseName() + QStringLiteral(".key"));
+    struct stat keyStat {};
+    if (!require(::lstat(QFile::encodeName(keyFilePath).constData(), &keyStat) == 0 &&
+                     S_ISREG(keyStat.st_mode) && (keyStat.st_mode & 0777) == 0600,
+                 QStringLiteral("Unix private key file is a regular file with 0600 permissions"),
+                 err)) {
+        return 1;
+    }
+#endif
+
+    // Verify reloading recovers the exact same credentials from protected storage.
+    IdentityManager::resetForTesting();
+    if (!require(IdentityManager::get()->getCertificate() == generatedCert &&
+                     IdentityManager::get()->getPrivateKey() == generatedKey,
+                 QStringLiteral("reloaded IdentityManager preserves protected credentials"), err)) {
+        return 1;
+    }
+
+    // Verify legacy plaintext QSettings "key" is transparently migrated and removed.
+    IdentityManager::resetForTesting();
+    settings.remove("key_storage");
+    settings.remove("key_dpapi");
+    settings.remove("key_keychain_account");
+#ifdef Q_OS_UNIX
+    QFile::remove(keyFilePath);
+#endif
+    settings.setValue("certificate", generatedCert);
+    settings.setValue("key", generatedKey);
+    settings.sync();
+    if (!require(IdentityManager::get()->getCertificate() == generatedCert &&
+                     IdentityManager::get()->getPrivateKey() == generatedKey,
+                 QStringLiteral("legacy plaintext private key migrates without changing identity"),
+                 err)) {
+        return 1;
+    }
+    settings.sync();
+    if (!require(!settings.contains("key"),
+                 QStringLiteral("migrated legacy plaintext key is removed from QSettings"), err)) {
+        return 1;
+    }
+
+#ifdef Q_OS_UNIX
+    // Verify symlink at key file path is neither followed nor overwritten.
+    {
+        IdentityManager::resetForTesting();
+        const QString decoyPath = settingsInfo.dir().filePath(QStringLiteral("decoy.txt"));
+        QFile decoyFile(decoyPath);
+        if (!require(decoyFile.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+                         decoyFile.write("untouched") == 9,
+                     QStringLiteral("create symlink decoy file"), err)) {
+            return 1;
+        }
+        decoyFile.close();
+        QFile::remove(keyFilePath);
+        if (!require(::symlink(QFile::encodeName(decoyPath).constData(),
+                               QFile::encodeName(keyFilePath).constData()) == 0,
+                     QStringLiteral("create symlink at key file path"), err)) {
+            return 1;
+        }
+        IdentityManager::get();
+        QFile verifyDecoy(decoyPath);
+        if (!require(verifyDecoy.open(QIODevice::ReadOnly) && verifyDecoy.readAll() == "untouched",
+                     QStringLiteral("symlink at key file path is not overwritten"), err)) {
+            return 1;
+        }
+        ::unlink(QFile::encodeName(keyFilePath).constData());
+        QFile::remove(decoyPath);
+        // Restore cleanly persisted identity for the TLS transport checks below.
+        IdentityManager::resetForTesting();
+        settings.setValue("certificate", generatedCert);
+        settings.setValue("key", generatedKey);
+        settings.sync();
+        IdentityManager::get();
+    }
+#endif
+
+    // Verify log redaction masks streaming keys and all pairing cryptographic parameters.
+    {
+        const QString pairLog = LogRedaction::redacted(QStringLiteral(
+            "Executing request: \"http://10.0.0.5:47989/pair?salt=001122aabb&"
+            "clientcert=deadbeef&clientchallenge=112233&serverchallengeresp=445566&"
+            "clientpairingsecret=778899&devicename=roth&not_a_salt=keep\""));
+        if (!require(pairLog.contains(QStringLiteral("?salt=REDACTED&")) &&
+                         pairLog.contains(QStringLiteral("&clientcert=REDACTED&")) &&
+                         pairLog.contains(QStringLiteral("&clientchallenge=REDACTED&")) &&
+                         pairLog.contains(QStringLiteral("&serverchallengeresp=REDACTED&")) &&
+                         pairLog.contains(QStringLiteral("&clientpairingsecret=REDACTED&")) &&
+                         pairLog.contains(QStringLiteral("&devicename=roth&not_a_salt=keep\"")) &&
+                         !pairLog.contains(QStringLiteral("001122aabb")) &&
+                         !pairLog.contains(QStringLiteral("deadbeef")) &&
+                         !pairLog.contains(QStringLiteral("112233")) &&
+                         !pairLog.contains(QStringLiteral("445566")) &&
+                         !pairLog.contains(QStringLiteral("778899")),
+                     QStringLiteral("pairing cryptographic query parameters are redacted from logs"),
+                     err)) {
+            return 1;
+        }
+
+        const QString launchLog = LogRedaction::redacted(QStringLiteral(
+            "https://10.0.0.5:47984/launch?appid=1&rikey=0123456789abcdef&rikeyid=-42&sops=1"));
+        if (!require(launchLog.contains(QStringLiteral("&rikey=REDACTED&")) &&
+                         launchLog.contains(QStringLiteral("&rikeyid=REDACTED&")) &&
+                         !launchLog.contains(QStringLiteral("0123456789abcdef")) &&
+                         !launchLog.contains(QStringLiteral("-42")),
+                     QStringLiteral("rikey and negative rikeyid are redacted from logs"), err)) {
+            return 1;
+        }
     }
 
     ServerThread server;

@@ -206,7 +206,7 @@ easytier {
 }
 win32:!winrt {
     DEFINES += HAVE_WINDOWS_RAW_TOUCHPAD HAVE_WINDOWS_PEN_INPUT HAVE_PHYSICAL_DS5_HAPTICS
-    LIBS += -lhid -lsetupapi
+    LIBS += -lhid -lsetupapi -lcrypt32
     SOURCES += \
         streaming/input/wintouchpad.cpp \
         streaming/input/winpen.cpp
@@ -245,9 +245,11 @@ macx {
         CONFIG += pyrowave
     }
 
-    LIBS += -lobjc -framework VideoToolbox -framework AVFoundation -framework CoreVideo -framework CoreGraphics -framework CoreMedia -framework AppKit -framework UniformTypeIdentifiers -framework Metal -framework MetalFx -framework QuartzCore -framework GameController -framework CoreHaptics
+    LIBS += -lobjc -framework Security -framework VideoToolbox -framework AVFoundation -framework CoreVideo -framework CoreGraphics -framework CoreMedia -framework AppKit -framework UniformTypeIdentifiers -framework Metal -framework MetalFx -framework QuartzCore -framework GameController -framework CoreHaptics
 
-    SOURCES += streaming/audio/dualsensehapticsmac.mm
+    SOURCES += \
+        backend/identitykeychain.mm \
+        streaming/audio/dualsensehapticsmac.mm
     HEADERS += streaming/audio/dualsensehapticsmac.h
 
     # For libsoundio, the CoreAudio renderer and the physical DualSense haptics endpoint
@@ -334,6 +336,7 @@ SOURCES += \
     streaming/video/videoenhancement.cpp
 
 HEADERS += \
+    logredaction.h \
     versionutils.h \
     gui/perfstatspreview.h \
     backend/pairedcertificate.h \
