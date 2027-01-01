@@ -821,12 +821,22 @@ bool everyFailureHasARuleForTheLegacyApi(QTextStream& err)
     bool ok = true;
     ok &= require(UpdateFeed::isNetworkLayerFailure(FailureReason::Offline) &&
                       UpdateFeed::isNetworkLayerFailure(FailureReason::Timeout),
-                  QStringLiteral("offline and timeout do not fall back to the legacy API"), err);
+                  QStringLiteral("offline and timeout are network-layer failures"), err);
     ok &= require(!UpdateFeed::isNetworkLayerFailure(FailureReason::Rejected) &&
                       !UpdateFeed::isNetworkLayerFailure(FailureReason::Server) &&
                       !UpdateFeed::isNetworkLayerFailure(FailureReason::Invalid) &&
                       !UpdateFeed::isNetworkLayerFailure(FailureReason::NotFound),
-                  QStringLiteral("the other reasons fall back to the legacy API"), err);
+                  QStringLiteral("non-network reasons are not network-layer failures"), err);
+    ok &= require(!UpdateFeed::allowsLegacyFallback(FailureReason::Offline) &&
+                      !UpdateFeed::allowsLegacyFallback(FailureReason::Timeout) &&
+                      !UpdateFeed::allowsLegacyFallback(FailureReason::Invalid),
+                  QStringLiteral("offline, timeout, and invalid manifests never fall back to the legacy API"),
+                  err);
+    ok &= require(UpdateFeed::allowsLegacyFallback(FailureReason::Rejected) &&
+                      UpdateFeed::allowsLegacyFallback(FailureReason::Server) &&
+                      UpdateFeed::allowsLegacyFallback(FailureReason::NotFound),
+                  QStringLiteral("rejected, server, and not-found may fall back to the legacy API"),
+                  err);
     return ok;
 }
 

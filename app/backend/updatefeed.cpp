@@ -110,6 +110,11 @@ bool UpdateFeed::isNetworkLayerFailure(UpdateFeed::FailureReason reason)
     return reason == FailureReason::Offline || reason == FailureReason::Timeout;
 }
 
+bool UpdateFeed::allowsLegacyFallback(UpdateFeed::FailureReason reason)
+{
+    return !isNetworkLayerFailure(reason) && reason != FailureReason::Invalid;
+}
+
 void UpdateFeed::setTimingAndSourcesForTest(const QStringList& sourceUrls, int totalDeadlineMs,
                                             int graceMs, int upToDateCacheTtlMs)
 {

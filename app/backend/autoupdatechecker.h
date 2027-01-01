@@ -56,7 +56,8 @@ private slots:
 private:
     bool beginCheck(bool manual);
     void offerUpdate(const QString& version, const QString& url, const QString& digest,
-                     const QString& page, const QString& name, qint64 size, const QString& notes);
+                     const QString& page, const QString& name, qint64 size, const QString& notes,
+                     bool signedManifest);
     bool isPortableInstall() const;
     QString getExpectedAssetPrefix() const;
     QString getExpectedAssetSuffix() const;
@@ -81,6 +82,7 @@ private:
     QElapsedTimer m_UpdateCheckClock;
     QString m_UpdateDownloadUrl;
     QString m_UpdateAssetDigest;
+    bool m_UpdateFromSignedManifest = false;
     // 清单源和旧接口共用 m_Nam；只有旧接口的回复在这个槽里处理
     QNetworkReply* m_LegacyReply = nullptr;
     // 旧 API 上次限流的重置时间：在那之前不再去撞
