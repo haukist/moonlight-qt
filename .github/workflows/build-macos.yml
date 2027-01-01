@@ -83,14 +83,23 @@ jobs:
         # macos-*-intel image now compiles python, z3 and llvm from source for hours and
         # the job dies at the timeout. conda-forge ships the same ccache for both hosts.
         mamba="$RUNNER_TEMP/micromamba"
-        mkdir -p "$mamba"
+        mkdir -p "$mamba/bin"
         case "$(uname -m)" in
-          arm64) mamba_arch=osx-arm64 ;;
-          x86_64) mamba_arch=osx-64 ;;
+          arm64)
+            mamba_arch=osx-arm64
+            mamba_sha256=488515013ecdeb3756bb81439a58d612866abecd0b3f3bbbc69de5e31a04efff
+            ;;
+          x86_64)
+            mamba_arch=osx-64
+            mamba_sha256=0d6a447ffb45a422089b10da0ee284a975e3c511e8445d561ce527626c542324
+            ;;
           *) echo "Unsupported macOS host architecture: $(uname -m)" >&2; exit 1 ;;
         esac
         curl --fail --silent --show-error --location --retry 3 \
-          "https://micro.mamba.pm/api/micromamba/$mamba_arch/latest" | tar -xj -C "$mamba" bin/micromamba
+          --output "$mamba/bin/micromamba" \
+          "https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-$mamba_arch"
+        printf '%s  %s\n' "$mamba_sha256" "$mamba/bin/micromamba" | shasum -a 256 -c -
+        chmod +x "$mamba/bin/micromamba"
         "$mamba/bin/micromamba" create --yes --root-prefix "$mamba/root" \
           --prefix "$mamba/env" --channel conda-forge ccache
         echo "$mamba/env/bin" >> "$GITHUB_PATH"

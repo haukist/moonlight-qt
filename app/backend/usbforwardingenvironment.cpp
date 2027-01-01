@@ -2,15 +2,19 @@
 
 #include "usbforwardinglocalserver.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QTcpSocket>
 #include <QTimer>
 
 #ifdef Q_OS_WIN32
 #include <windows.h>
+#include <shlobj.h>
+#include <knownfolders.h>
 #endif
 
 UsbForwardingEnvironment::UsbForwardingEnvironment(QObject *parent)
@@ -24,17 +28,98 @@ UsbForwardingEnvironment* UsbForwardingEnvironment::get()
     return &environment;
 }
 
-QString UsbForwardingEnvironment::locateUsbipd()
+bool UsbForwardingEnvironment::isTrustedUsbipdPath(const QString &candidatePath,
+                                                   const QStringList &trustedRoots)
 {
-    QString usbipdExe = QStandardPaths::findExecutable(QStringLiteral("usbipd"));
-    if (usbipdExe.isEmpty()) {
-        const QString bundledPath =
-            QStringLiteral("C:/Program Files/usbipd-win/usbipd.exe");
-        if (QFileInfo::exists(bundledPath)) {
-            usbipdExe = bundledPath;
+    if (candidatePath.isEmpty()) {
+        return false;
+    }
+
+    const QFileInfo candidateInfo(candidatePath);
+    if (!candidateInfo.exists() || !candidateInfo.isFile() || candidateInfo.isSymLink()
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+        || candidateInfo.isJunction()
+#endif
+    ) {
+        return false;
+    }
+
+    const QString canonicalCandidate = candidateInfo.canonicalFilePath();
+    if (canonicalCandidate.isEmpty()) {
+        return false;
+    }
+
+#ifdef Q_OS_WIN32
+    constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    for (const QString &root : trustedRoots) {
+        if (root.isEmpty()) {
+            continue;
+        }
+        const QFileInfo rootInfo(root);
+        if (!rootInfo.exists() || !rootInfo.isDir() || rootInfo.isSymLink()
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+            || rootInfo.isJunction()
+#endif
+        ) {
+            continue;
+        }
+        const QString canonicalRoot = rootInfo.canonicalFilePath();
+        if (canonicalRoot.isEmpty()) {
+            continue;
+        }
+        const QString prefix = canonicalRoot.endsWith(QLatin1Char('/'))
+                                   ? canonicalRoot
+                                   : canonicalRoot + QLatin1Char('/');
+        if (canonicalCandidate.startsWith(prefix, cs)) {
+            return true;
         }
     }
-    return usbipdExe;
+    return false;
+}
+
+QString UsbForwardingEnvironment::locateUsbipd()
+{
+#ifdef Q_OS_WIN32
+    QStringList trustedRoots;
+    auto addKnownFolder = [&trustedRoots](REFKNOWNFOLDERID folderId) {
+        PWSTR rawPath = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(folderId, KF_FLAG_DEFAULT, nullptr, &rawPath)) &&
+            rawPath != nullptr) {
+            const QString path = QString::fromWCharArray(rawPath).trimmed();
+            CoTaskMemFree(rawPath);
+            if (!path.isEmpty() && !trustedRoots.contains(path, Qt::CaseInsensitive)) {
+                trustedRoots.append(path);
+            }
+        }
+    };
+    addKnownFolder(FOLDERID_ProgramFiles);
+    addKnownFolder(FOLDERID_ProgramFilesX64);
+    addKnownFolder(FOLDERID_ProgramFilesX86);
+
+    if (trustedRoots.isEmpty()) {
+        trustedRoots << QStringLiteral("C:/Program Files")
+                     << QStringLiteral("C:/Program Files (x86)");
+    }
+
+    // Prefer fixed Administrator-owned Program Files installation paths before PATH.
+    for (const QString &root : trustedRoots) {
+        const QString candidate = QDir(root).filePath(QStringLiteral("usbipd-win/usbipd.exe"));
+        if (isTrustedUsbipdPath(candidate, trustedRoots)) {
+            return QFileInfo(candidate).canonicalFilePath();
+        }
+    }
+
+    // Only accept a PATH match if it resolves inside a trusted Program Files root
+    // so CWD or user-writable PATH entries can never be elevated via runas.
+    const QString fromPath = QStandardPaths::findExecutable(QStringLiteral("usbipd"));
+    if (isTrustedUsbipdPath(fromPath, trustedRoots)) {
+        return QFileInfo(fromPath).canonicalFilePath();
+    }
+#endif
+    return QString();
 }
 
 void UsbForwardingEnvironment::refresh()

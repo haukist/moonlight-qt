@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <csignal>
+#include <exception>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -131,9 +132,14 @@ bool interfacesClaimable(libusb_device* device, libusb_device_handle* handle)
 
     bool claimable = true;
     for (int i = 0; i < config->bNumInterfaces && claimable; i++) {
+        if (config->interface[i].num_altsetting <= 0 ||
+            config->interface[i].altsetting == nullptr) {
+            claimable = false;
+            break;
+        }
         // libusb wants bInterfaceNumber from the descriptor, not the array
         // index: interfaces are not guaranteed to be numbered contiguously.
-        const uint8_t interfaceNumber = config->interface[i].altsetting->bInterfaceNumber;
+        const uint8_t interfaceNumber = config->interface[i].altsetting[0].bInterfaceNumber;
         if (libusb_claim_interface(handle, interfaceNumber) == LIBUSB_SUCCESS) {
             libusb_release_interface(handle, interfaceNumber);
         } else {
@@ -249,8 +255,14 @@ int runServe(const std::vector<std::string>& bindBusIds,
         }
     }
 
-    const asio::ip::tcp::endpoint endpoint(asio::ip::make_address(listenHost),
-                                           listenPort);
+    asio::error_code addrError;
+    const asio::ip::address listenAddress = asio::ip::make_address(listenHost, addrError);
+    if (addrError || !listenAddress.is_loopback()) {
+        printErrorLine("non_loopback_listen", listenHost);
+        return 1;
+    }
+
+    const asio::ip::tcp::endpoint endpoint(listenAddress, listenPort);
     const usbipdcpp::error_code error = server.start(endpoint);
     if (error) {
         printErrorLine("listen_failed", {}, 0, error.message());
@@ -281,11 +293,10 @@ int runServe(const std::vector<std::string>& bindBusIds,
 
 void usage()
 {
-    std::fprintf(stderr,
-                 "usage: moonlight-usbd --version\n"
-                 "       moonlight-usbd list --json\n"
-                 "       moonlight-usbd serve --bind <busid> [--bind <busid>...]"
-                 " --listen <host:port>\n");
+    std::fprintf(stderr, "usage: moonlight-usbd --version\n"
+                         "       moonlight-usbd list --json\n"
+                         "       moonlight-usbd serve --bind <busid> [--bind <busid>...]"
+                         " --listen <loopback:port>\n");
 }
 
 } // namespace
@@ -348,17 +359,28 @@ int main(int argc, char** argv)
             usage();
             return 1;
         }
-        const std::string host = listen.substr(0, colon);
+        std::string host = listen.substr(0, colon);
+        if (host.size() >= 2 && host.front() == '[' && host.back() == ']') {
+            host = host.substr(1, host.size() - 2);
+        }
         const std::string portText = listen.substr(colon + 1);
         unsigned long portValue = 0;
+        size_t consumed = 0;
         try {
-            portValue = std::stoul(portText);
+            portValue = std::stoul(portText, &consumed, 10);
         } catch (const std::exception&) {
             usage();
             return 1;
         }
-        if (portValue > 65535) {
+        if (consumed != portText.size() || portValue > 65535) {
             usage();
+            return 1;
+        }
+
+        asio::error_code addrError;
+        const asio::ip::address parsedAddress = asio::ip::make_address(host, addrError);
+        if (addrError || !parsedAddress.is_loopback()) {
+            printErrorLine("non_loopback_listen", host);
             return 1;
         }
 

@@ -50,6 +50,8 @@ public:
 
     // 这个原因下退回旧接口也没用：断网或超时时旧接口同样不通。
     static bool isNetworkLayerFailure(UpdateFeed::FailureReason reason);
+    // 验签或格式无效（Invalid）绝不能退回未签名的旧接口，防止绕过清单签名。
+    static bool allowsLegacyFallback(UpdateFeed::FailureReason reason);
 
     // 开始一次检查。已有检查在跑时返回 false。结果只经信号给出。
     // osVersion 是当前系统版本（QSysInfo::productVersion()），用来判断条目的 os_min。

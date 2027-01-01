@@ -30,7 +30,7 @@
 
 namespace {
 
-#ifndef Q_OS_DARWIN
+#if !defined(Q_OS_DARWIN) && !defined(Q_OS_LINUX)
 // 从 Windows 实例 ID（USB\VID_054C&PID_0CE6\...）解析出 "054c:0ce6"。
 QString vidPidFromInstanceId(const QString &instanceId)
 {
@@ -43,13 +43,6 @@ QString vidPidFromInstanceId(const QString &instanceId)
     }
     return vidMatch.captured(1).toLower() + QLatin1Char(':') + pidMatch.captured(1).toLower();
 }
-
-// "1-2" 这类真实 busid 才可绑定；"IncompatibleHub" 与空串都不可。
-bool isRealBusId(const QString &busId)
-{
-    static const QRegularExpression realRe(QStringLiteral("^[1-9][0-9]*-[1-9][0-9]*$"));
-    return realRe.match(busId).hasMatch();
-}
 #endif
 
 // macOS helper 的 busid 是 libusb 拓扑路径："1-2"，经 hub 时 "1-2.3"。
@@ -57,7 +50,8 @@ bool isRealBusId(const QString &busId)
 // Linux sysfs 的 busid 同为拓扑路径（"1-1"、"2-1.2"），共用同一校验。
 bool isTopologyBusId(const QString &busId)
 {
-    static const QRegularExpression topologyRe(QStringLiteral("^[1-9][0-9]*-[0-9]+(\\.[0-9]+)*$"));
+    static const QRegularExpression topologyRe(
+        QStringLiteral("^[1-9][0-9]*-[0-9]+(\\.[0-9]+)*\\z"));
     return topologyRe.match(busId).hasMatch();
 }
 
@@ -73,7 +67,7 @@ constexpr auto kLinuxPolicyPath =
 constexpr auto kLinuxUdevRulePath = "/usr/lib/udev/rules.d/90-moonlight-usb-forwarding.rules";
 constexpr auto kLinuxBindingsPath = "/var/lib/moonlight-qt/bindings";
 #if !defined(Q_OS_ANDROID)
-constexpr auto kLinuxHelperVersionMarker = "# moonlight-usb-helper-version: 2";
+constexpr auto kLinuxHelperVersionMarker = "# moonlight-usb-helper-version: 3";
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 class LinuxGroupedProcess : public QProcess
@@ -128,6 +122,10 @@ DRIVERS_PROBE=/sys/bus/usb/drivers_probe
 case "$ACTION" in install|bind|unbind|auto-release) ;; *) echo "unsupported action" >&2; exit 2;; esac
 if [ "$ACTION" != "install" ]; then
     case "$BUSID" in ''|*[!0-9.-]*) echo "invalid busid" >&2; exit 2;; esac
+    if ! printf '%s\n' "$BUSID" | grep -Eq '^[1-9][0-9]*-[0-9]+(\.[0-9]+)*$'; then
+        echo "invalid busid" >&2
+        exit 2
+    fi
 fi
 )HELPER";
 #if !defined(Q_OS_ANDROID)
@@ -254,10 +252,49 @@ record() {
     printf '%s\t%s:%s\t%s\n' "$BUSID" "$VID" "$PID" "$SERIAL" >> "$STATE_FILE" || return 1
     chmod 644 "$STATE_FILE" 2>/dev/null || true
 }
-if [ "$ACTION" = "bind" ] && ! pgrep -x usbipd >/dev/null 2>&1; then
-    usbipd -D >/dev/null 2>&1
-    sleep 0.5
-fi
+MANAGED_USBIPD_FLAG="$STATE_DIR/usbipd.managed"
+ensure_loopback_firewall() {
+    if command -v nft >/dev/null 2>&1; then
+        nft -f - <<'NFT' >/dev/null 2>&1 && return 0
+table inet moonlight_usbip
+flush table inet moonlight_usbip
+table inet moonlight_usbip {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname != "lo" tcp dport 3240 drop
+    }
+}
+NFT
+    fi
+    if command -v iptables >/dev/null 2>&1; then
+        iptables -C INPUT ! -i lo -p tcp --dport 3240 -j DROP 2>/dev/null ||
+            iptables -I INPUT 1 ! -i lo -p tcp --dport 3240 -j DROP 2>/dev/null || return 1
+        if command -v ip6tables >/dev/null 2>&1; then
+            ip6tables -C INPUT ! -i lo -p tcp --dport 3240 -j DROP 2>/dev/null ||
+                ip6tables -I INPUT 1 ! -i lo -p tcp --dport 3240 -j DROP 2>/dev/null || true
+        fi
+        return 0
+    fi
+    return 1
+}
+remove_loopback_firewall() {
+    if command -v nft >/dev/null 2>&1; then
+        nft delete table inet moonlight_usbip >/dev/null 2>&1 || true
+    fi
+    if command -v iptables >/dev/null 2>&1; then
+        iptables -D INPUT ! -i lo -p tcp --dport 3240 -j DROP >/dev/null 2>&1 || true
+    fi
+    if command -v ip6tables >/dev/null 2>&1; then
+        ip6tables -D INPUT ! -i lo -p tcp --dport 3240 -j DROP >/dev/null 2>&1 || true
+    fi
+}
+cleanup_if_idle() {
+    [ -f "$MANAGED_USBIPD_FLAG" ] || return 0
+    [ -s "$STATE_FILE" ] && return 0
+    pkill -x usbipd >/dev/null 2>&1 || true
+    rm -f "$MANAGED_USBIPD_FLAG"
+    remove_loopback_firewall
+}
 if [ "$ACTION" = "bind" ]; then
     # TOCTOU guard: $3 is the identity the user saw when requesting sharing.
     # Re-read sysfs as root and refuse to bind anything else at this port.
@@ -268,6 +305,26 @@ if [ "$ACTION" = "bind" ]; then
     case "$EXPECTED" in *[![:print:]]*) echo "invalid identity" >&2; exit 2;; esac
     if ! read_identity_attrs || [ "$VID:$PID:$SERIAL" != "$EXPECTED" ]; then
         echo "device_changed" >&2; exit 5
+    fi
+    if ! pgrep -x usbipd >/dev/null 2>&1; then
+        if ! ensure_loopback_firewall; then
+            echo "loopback_firewall_failed" >&2
+            exit 9
+        fi
+        mkdir -p "$STATE_DIR"
+        if usbipd -4 -D >/dev/null 2>&1; then
+            : > "$MANAGED_USBIPD_FLAG" 2>/dev/null || true
+        else
+            remove_loopback_firewall
+            echo "usbipd_start_failed" >&2
+            exit 1
+        fi
+        sleep 0.5
+    elif [ -f "$MANAGED_USBIPD_FLAG" ]; then
+        if ! ensure_loopback_firewall; then
+            echo "loopback_firewall_failed" >&2
+            exit 9
+        fi
     fi
     OUT=$(usbip bind -b "$BUSID" 2>&1)
     RC=$?
@@ -281,6 +338,8 @@ if [ "$ACTION" = "bind" ]; then
             echo "snapshot_failed" >&2
             exit 6
         fi
+    else
+        cleanup_if_idle
     fi
     exit $RC
 fi
@@ -298,6 +357,7 @@ if [ "$ACTION" = "auto-release" ]; then
     if modprobe -r usbip_host 2>/dev/null && modprobe usbip_host 2>/dev/null; then
         forget "$BUSID"
         sweep_stale
+        cleanup_if_idle
     fi
     exit 0
 fi
@@ -337,6 +397,7 @@ if [ $RC -ne 0 ]; then
 fi
 echo "$BUSID" > "$DRIVERS_PROBE" 2>/dev/null || true
 forget "$BUSID"
+cleanup_if_idle
 )HELPER";
     return script;
 }
@@ -526,7 +587,7 @@ void UsbForwardingBackend::refresh()
             const bool isBound = !persistedGuid.isEmpty();
             const bool isConnected = !busId.isEmpty();
             const bool isAttached = !clientIp.isEmpty();
-            const bool supported = isConnected && isRealBusId(busId);
+            const bool supported = isConnected && isValidWindowsBusId(busId);
 
             QVariantMap device;
             device.insert(QStringLiteral("busId"), busId);
@@ -751,6 +812,19 @@ void UsbForwardingBackend::markReplacedDevices(QVariantList &devices,
     }
 }
 
+bool UsbForwardingBackend::isValidWindowsBusId(const QString &busId)
+{
+    static const QRegularExpression realRe(QStringLiteral("^[1-9][0-9]*-[1-9][0-9]*\\z"));
+    return realRe.match(busId).hasMatch();
+}
+
+bool UsbForwardingBackend::isValidPersistedGuid(const QString &guid)
+{
+    static const QRegularExpression guidRe(QStringLiteral(
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\z"));
+    return guidRe.match(guid).hasMatch();
+}
+
 void UsbForwardingBackend::bind(const QString &busId)
 {
     if (busId.isEmpty()) {
@@ -782,15 +856,20 @@ void UsbForwardingBackend::bind(const QString &busId)
     }
     runPrivileged(QStringLiteral("bind"), busId, expectedIdentity);
 #else
+    if (!isValidWindowsBusId(busId)) {
+        emit operationFinished(false, tr("This USB device cannot be shared."));
+        return;
+    }
     const QString exe = UsbForwardingEnvironment::locateUsbipd();
     if (exe.isEmpty()) {
         emit operationFinished(false, tr("usbipd-win is not installed."));
         return;
     }
 #ifdef Q_OS_WIN32
+    const QString nativeExe = QDir::toNativeSeparators(exe);
     const QString params = QStringLiteral("bind --busid \"%1\"").arg(busId);
     const HINSTANCE result =
-        ShellExecuteW(nullptr, L"runas", reinterpret_cast<const wchar_t *>(exe.utf16()),
+        ShellExecuteW(nullptr, L"runas", reinterpret_cast<const wchar_t *>(nativeExe.utf16()),
                       reinterpret_cast<const wchar_t *>(params.utf16()), nullptr, SW_HIDE);
     const bool ok = reinterpret_cast<INT_PTR>(result) > 32;
 #else
@@ -827,11 +906,12 @@ void UsbForwardingBackend::unbind(const QString &busId, const QString &persisted
     runPrivileged(QStringLiteral("unbind"), busId);
 #else
     QStringList args;
-    if (!busId.isEmpty() && isRealBusId(busId)) {
+    if (!busId.isEmpty() && isValidWindowsBusId(busId)) {
         args << QStringLiteral("unbind") << QStringLiteral("--busid") << busId;
-    } else if (!persistedGuid.isEmpty()) {
+    } else if (!persistedGuid.isEmpty() && isValidPersistedGuid(persistedGuid)) {
         args << QStringLiteral("unbind") << QStringLiteral("--guid") << persistedGuid;
     } else {
+        emit operationFinished(false, tr("This USB device cannot be unshared."));
         return;
     }
     const QString exe = UsbForwardingEnvironment::locateUsbipd();
@@ -840,12 +920,13 @@ void UsbForwardingBackend::unbind(const QString &busId, const QString &persisted
         return;
     }
 #ifdef Q_OS_WIN32
+    const QString nativeExe = QDir::toNativeSeparators(exe);
     QString params;
     for (const QString &arg : args) {
         params += QLatin1Char('"') + arg + QLatin1String("\" ");
     }
     const HINSTANCE result =
-        ShellExecuteW(nullptr, L"runas", reinterpret_cast<const wchar_t *>(exe.utf16()),
+        ShellExecuteW(nullptr, L"runas", reinterpret_cast<const wchar_t *>(nativeExe.utf16()),
                       reinterpret_cast<const wchar_t *>(params.utf16()), nullptr, SW_HIDE);
     const bool ok = reinterpret_cast<INT_PTR>(result) > 32;
 #else
@@ -1098,6 +1179,13 @@ void UsbForwardingBackend::runHelperAction(const QString &action, const QString 
             return;
         }
 #endif
+        if (exitCode == 9 || combined.contains(QLatin1String("loopback_firewall_failed"))) {
+            emit operationFinished(
+                false,
+                tr("Could not restrict usbipd to loopback (nftables or iptables is required). "
+                   "Refusing to expose unauthenticated USB/IP to the network."));
+            return;
+        }
         // bind 一个已共享的设备是幂等成功（内核态已是目标状态）。
         if (action == QLatin1String("bind") && combined.contains(QLatin1String("already bound"))) {
             emit operationFinished(true, tr("Device is already shared."));

@@ -1,4 +1,5 @@
 #include "boxartmanager.h"
+#include "boxartpath.h"
 #include "../path.h"
 
 #include <QImageReader>
@@ -23,18 +24,11 @@ BoxArtManager::BoxArtManager(QObject *parent) :
 QString
 BoxArtManager::getFilePathForBoxArt(NvComputer* computer, int appId)
 {
-    QDir dir = m_BoxArtDir;
-
-    // Create the cache directory if it did not already exist
-    if (!dir.exists(computer->uuid)) {
-        dir.mkdir(computer->uuid);
+    if (computer == nullptr) {
+        return {};
     }
 
-    // Change to this computer's box art cache folder
-    dir.cd(computer->uuid);
-
-    // Try to open the cached file
-    return dir.filePath(QString::number(appId) + ".png");
+    return BoxArtPath::filePathFor(m_BoxArtDir, computer->uuid, appId);
 }
 
 bool BoxArtManager::isPlaceholderBoxArt(const QSize& size)
@@ -100,8 +94,13 @@ private:
 
 QUrl BoxArtManager::loadBoxArt(NvComputer* computer, NvApp& app)
 {
+    const QString cachePath = getFilePathForBoxArt(computer, app.id);
+    if (cachePath.isEmpty()) {
+        return QUrl("qrc:/res/no_app_image.png");
+    }
+
     // Try to open the cached file if it exists and contains data
-    QFile cacheFile(getFilePathForBoxArt(computer, app.id));
+    QFile cacheFile(cachePath);
     if (cacheFile.exists() && cacheFile.size() > 0) {
         if (!app.isAppCollectorGame && isCachedPlaceholderBoxArt(cacheFile.fileName())) {
             return QUrl("qrc:/res/no_app_image.png");
@@ -121,12 +120,11 @@ QUrl BoxArtManager::loadBoxArt(NvComputer* computer, NvApp& app)
 
 void BoxArtManager::deleteBoxArt(NvComputer* computer)
 {
-    QDir dir(Path::getBoxArtCacheDir());
-
-    // Delete everything in this computer's box art directory
-    if (dir.cd(computer->uuid)) {
-        dir.removeRecursively();
+    if (computer == nullptr) {
+        return;
     }
+
+    BoxArtPath::deleteCacheFor(QDir(Path::getBoxArtCacheDir()), computer->uuid);
 }
 
 void BoxArtManager::handleBoxArtLoadComplete(NvComputer* computer, NvApp app, QUrl image)
@@ -138,9 +136,13 @@ void BoxArtManager::handleBoxArtLoadComplete(NvComputer* computer, NvApp app, QU
 
 QUrl BoxArtManager::loadBoxArtFromNetwork(NvComputer* computer, const NvApp& app)
 {
+    QString cachePath = getFilePathForBoxArt(computer, app.id);
+    if (cachePath.isEmpty()) {
+        return QUrl();
+    }
+
     NvHTTP http(computer);
 
-    QString cachePath = getFilePathForBoxArt(computer, app.id);
     QImage image;
     try {
         image = http.getBoxArt(app.id);

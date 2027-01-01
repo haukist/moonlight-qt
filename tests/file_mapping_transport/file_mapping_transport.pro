@@ -4,6 +4,7 @@ CONFIG -= app_bundle
 
 TARGET = file_mapping_transport
 TEMPLATE = app
+DEFINES += IDENTITY_MANAGER_TEST
 
 include(../../file-mapping/smoke/filemapping-transport.pri)
 SOURCES += main.cpp

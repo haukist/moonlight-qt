@@ -75,7 +75,7 @@ win32 {
     }
 
     INCLUDEPATH += $$PWD/../libs/windows/include
-    LIBS += ws2_32.lib winmm.lib dxva2.lib ole32.lib uuid.lib gdi32.lib user32.lib d3d9.lib dwmapi.lib dbghelp.lib advapi32.lib
+    LIBS += ws2_32.lib winmm.lib dxva2.lib ole32.lib uuid.lib gdi32.lib user32.lib d3d9.lib dwmapi.lib dbghelp.lib advapi32.lib shell32.lib
 }
 macx:!disable-prebuilts {
     !exists($$PWD/../libs/mac) {
@@ -206,7 +206,7 @@ easytier {
 }
 win32:!winrt {
     DEFINES += HAVE_WINDOWS_RAW_TOUCHPAD HAVE_WINDOWS_PEN_INPUT HAVE_PHYSICAL_DS5_HAPTICS
-    LIBS += -lhid -lsetupapi
+    LIBS += -lhid -lsetupapi -lcrypt32
     SOURCES += \
         streaming/input/wintouchpad.cpp \
         streaming/input/winpen.cpp
@@ -245,9 +245,11 @@ macx {
         CONFIG += pyrowave
     }
 
-    LIBS += -lobjc -framework VideoToolbox -framework AVFoundation -framework CoreVideo -framework CoreGraphics -framework CoreMedia -framework AppKit -framework UniformTypeIdentifiers -framework Metal -framework MetalFx -framework QuartzCore -framework GameController -framework CoreHaptics
+    LIBS += -lobjc -framework Security -framework VideoToolbox -framework AVFoundation -framework CoreVideo -framework CoreGraphics -framework CoreMedia -framework AppKit -framework UniformTypeIdentifiers -framework Metal -framework MetalFx -framework QuartzCore -framework GameController -framework CoreHaptics
 
-    SOURCES += streaming/audio/dualsensehapticsmac.mm
+    SOURCES += \
+        backend/identitykeychain.mm \
+        streaming/audio/dualsensehapticsmac.mm
     HEADERS += streaming/audio/dualsensehapticsmac.h
 
     # For libsoundio, the CoreAudio renderer and the physical DualSense haptics endpoint
@@ -334,6 +336,7 @@ SOURCES += \
     streaming/video/videoenhancement.cpp
 
 HEADERS += \
+    logredaction.h \
     versionutils.h \
     gui/perfstatspreview.h \
     backend/pairedcertificate.h \
@@ -364,6 +367,7 @@ HEADERS += \
     backend/computermanager.h \
     backend/mdnsservicewatcher.h \
     backend/boxartmanager.h \
+    backend/boxartpath.h \
     backend/richpresencemanager.h \
     cli/commandlineparser.h \
     cli/listapps.h \

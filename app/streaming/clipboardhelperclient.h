@@ -14,7 +14,8 @@ class ClipboardHelperClient : public QObject
     Q_OBJECT
 
 public:
-    explicit ClipboardHelperClient(NvComputer* computer, QObject* parent = nullptr);
+    explicit ClipboardHelperClient(NvComputer* computer, QObject* parent = nullptr,
+                                   bool fileSyncEnabled = true);
     ~ClipboardHelperClient() override;
 
     void start();
@@ -60,6 +61,7 @@ private:
     QByteArray m_StdoutBuffer;
     QByteArray m_StderrBuffer;
     QByteArray m_StdinBuffer;
+    bool m_FileSyncEnabled;
     bool m_Enabled;
     bool m_Disabled;
     bool m_StopRequested;

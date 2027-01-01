@@ -1,4 +1,5 @@
 #include "nvcomputer.h"
+#include "boxartpath.h"
 #include "nvapp.h"
 #ifdef HAVE_EASYTIER
 #include "easytier.h"
@@ -75,6 +76,11 @@ void NvComputer::setRemoteAddress(QHostAddress address)
     Q_ASSERT(this->externalPort != 0);
 
     this->remoteAddress = NvAddress(address, this->externalPort);
+}
+
+bool NvComputer::isValidUuid(const QString& uuid)
+{
+    return BoxArtPath::isSafeHostUuid(uuid);
 }
 
 void NvComputer::serialize(QSettings& settings, bool serializeApps) const

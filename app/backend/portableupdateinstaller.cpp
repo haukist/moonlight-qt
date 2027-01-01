@@ -70,7 +70,8 @@ void PortableUpdateInstaller::installUpdate(const QString& url, const QString& e
     }
 
     QUrl downloadUrl = QUrl::fromUserInput(url.trimmed());
-    if (!downloadUrl.isValid() || downloadUrl.scheme().isEmpty()) {
+    if (!downloadUrl.isValid() || downloadUrl.scheme() != QStringLiteral("https") ||
+        downloadUrl.host().isEmpty() || !downloadUrl.userInfo().isEmpty()) {
         emit onPortableUpdateFailed(tr("The update URL is invalid."));
         return;
     }
@@ -581,19 +582,18 @@ bool PortableUpdateInstaller::stageMacUpdateBundle(const QString& archivePath,
         return false;
     }
 
-    // 下载下来的东西带 com.apple.quarantine。不清掉的话，未公证的包会被 Gatekeeper
-    // 拦下来，用户看到的是「应用已损坏，应移到废纸篓」。
-    runTool(QStringLiteral("/usr/bin/xattr"),
-            { QStringLiteral("-dr"), QStringLiteral("com.apple.quarantine"), stagedBundle }, 60000);
-
-    // 完整性自检。CI 出的包是 ad-hoc 签名，codesign 能验出封装有没有被动过；
-    // 但完全没签名的包这里也会失败，所以只记日志不拦下 —— 传输层已经有 TLS 和
-    // GitHub 的证书，为了这个把合法更新挡住不值得。
+    // 完整性校验必须在移除 com.apple.quarantine 之前通过，校验失败则拒绝安装。
     if (!runTool(QStringLiteral("/usr/bin/codesign"),
                  { QStringLiteral("--verify"), QStringLiteral("--strict"), stagedBundle },
                  120000)) {
-        qWarning() << "Update bundle failed codesign verification; installing anyway";
+        qWarning() << "Update bundle failed codesign verification; aborting install";
+        errorMessage = tr("The downloaded update package failed code signature verification.");
+        return false;
     }
+
+    // 校验通过后再清掉 com.apple.quarantine，避免未公证的 ad-hoc 签名包被 Gatekeeper 拦下。
+    runTool(QStringLiteral("/usr/bin/xattr"),
+            { QStringLiteral("-dr"), QStringLiteral("com.apple.quarantine"), stagedBundle }, 60000);
 
     stagedBundlePath = stagedBundle;
     return true;

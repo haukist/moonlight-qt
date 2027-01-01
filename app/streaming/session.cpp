@@ -5051,9 +5051,15 @@ void Session::start()
     // Construct the clipboard sync helper process before the control receive
     // thread can possibly invoke clClipboardData(). Host frames are queued by
     // ClipboardHelperClient and flushed from the SDL loop.
-    if (m_ClipboardHelper == nullptr) {
-        m_ClipboardHelper = new ClipboardHelperClient(m_Computer, this);
-        m_ClipboardHelper->start();
+    if (m_Preferences->clipboardSyncEnabled) {
+        if (m_ClipboardHelper == nullptr) {
+            m_ClipboardHelper = new ClipboardHelperClient(m_Computer, this,
+                                                          m_Preferences->fileClipboardSyncEnabled);
+            m_ClipboardHelper->start();
+        }
+    } else {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Clipboard sync disabled by user preference; helper not started");
     }
 #endif
 

@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 class UsbForwardingEnvironment : public QObject
 {
@@ -24,6 +25,7 @@ public:
 
     static UsbForwardingEnvironment* get();
     static QString locateUsbipd();
+    static bool isTrustedUsbipdPath(const QString &candidatePath, const QStringList &trustedRoots);
     // Read-only SCM queries; also used immediately before a tunnel attempt.
     static State probeServices();
     static QString readinessError(State state);

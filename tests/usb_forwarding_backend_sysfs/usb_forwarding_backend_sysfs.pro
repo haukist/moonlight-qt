@@ -14,4 +14,4 @@ HEADERS += \
     ../../app/backend/usbforwardingbackend.h \
     ../../app/backend/usbforwardingenvironment.h \
     ../../app/backend/usbforwardinglocalserver.h
-win32:LIBS += -ladvapi32 -lshell32
+win32:LIBS += -ladvapi32 -lshell32 -lole32 -luuid

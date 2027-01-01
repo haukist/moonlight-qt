@@ -24,8 +24,13 @@ public:
     IdentityManager*
     get();
 
+#ifdef IDENTITY_MANAGER_TEST
+    static void resetForTesting();
+#endif
+
 private:
     IdentityManager();
+    ~IdentityManager();
 
     QSslCertificate
     getSslCertificate();

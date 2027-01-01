@@ -8,5 +8,5 @@ TEMPLATE = app
 
 INCLUDEPATH += $$PWD/../../app
 SOURCES += main.cpp ../../app/settings/compatfetcher.cpp ../../app/backend/nvaddress.cpp
-HEADERS += ../../app/backend/pairedcertificate.h ../../app/versionutils.h ../../app/settings/compatfetcher.h
+HEADERS += ../../app/backend/boxartpath.h ../../app/backend/pairedcertificate.h ../../app/versionutils.h ../../app/settings/compatfetcher.h
 RESOURCES += ../clipboard_payload_routing/fixtures.qrc

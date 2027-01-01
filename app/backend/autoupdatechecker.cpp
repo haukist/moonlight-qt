@@ -130,16 +130,21 @@ QString AutoUpdateChecker::releasePageUrl() const
 
 bool AutoUpdateChecker::canInstallUpdate(const QString& url) const
 {
-    // 发布页兜底（没有摘要）不该进安装器：交给浏览器
+    // 未经签名清单确认或发布页兜底（没有摘要）不该进安装器：交给浏览器
     static const QRegularExpression digest(QStringLiteral("^(?:sha256:)?[a-fA-F0-9]{64}\\z"));
-    return m_PortableUpdateInstaller->supportsInAppUpdate() && url == m_UpdateDownloadUrl &&
-           digest.match(m_UpdateAssetDigest).hasMatch();
+    return m_UpdateFromSignedManifest && m_PortableUpdateInstaller->supportsInAppUpdate() &&
+           url == m_UpdateDownloadUrl && digest.match(m_UpdateAssetDigest).hasMatch();
 }
 
 void AutoUpdateChecker::installUpdate(QString url)
 {
-    const QString expectedDigest = url == m_UpdateDownloadUrl ? m_UpdateAssetDigest : QString();
-    m_PortableUpdateInstaller->installUpdate(url, expectedDigest);
+    if (!canInstallUpdate(url)) {
+        emit onPortableUpdateFailed(tr(
+            "This update cannot be installed automatically because it lacks a verified signature. "
+            "Please download and install it from the release page."));
+        return;
+    }
+    m_PortableUpdateInstaller->installUpdate(url, m_UpdateAssetDigest);
 }
 
 void AutoUpdateChecker::start()
@@ -229,7 +234,7 @@ void AutoUpdateChecker::requestReleaseNotes(const QString& version)
 
 void AutoUpdateChecker::offerUpdate(const QString& version, const QString& url,
                                     const QString& digest, const QString& page, const QString& name,
-                                    qint64 size, const QString& notes)
+                                    qint64 size, const QString& notes, bool signedManifest)
 {
     m_OfferedVersion = VersionUtils::parseRelease(version).toString();
     m_ReleaseTag = version;
@@ -241,7 +246,8 @@ void AutoUpdateChecker::offerUpdate(const QString& version, const QString& url,
     };
     const QString notesUrl = https(release) ? page : releasePageUrl();
     m_UpdateDownloadUrl = https(target) ? url : notesUrl;
-    m_UpdateAssetDigest = https(target) ? digest : QString();
+    m_UpdateFromSignedManifest = signedManifest && https(target);
+    m_UpdateAssetDigest = m_UpdateFromSignedManifest ? digest : QString();
     emit onUpdateAvailable(version, m_UpdateDownloadUrl);
     if (!UpdatePrompt::shouldShow(QSettings(), m_OfferedVersion, m_ManualCheck))
         return;
@@ -317,19 +323,20 @@ void AutoUpdateChecker::handleManifestSucceeded(const UpdateFeed::Result& result
 
     const QString url = !result.asset.url.isEmpty() ? result.asset.url : result.notesUrl;
     offerUpdate(UpdatePrompt::releaseTag(result.version.toString(), result.notesUrl), url,
-                result.asset.sha256, result.notesUrl, result.asset.name, result.asset.size, {});
+                result.asset.sha256, result.notesUrl, result.asset.name, result.asset.size, {},
+                true);
     finishCheck(true);
 }
 
 void AutoUpdateChecker::handleManifestFailed(UpdateFeed::FailureReason reason)
 {
-    if (UpdateFeed::isNetworkLayerFailure(reason)) {
-        // 断网或超时时旧接口同样不通，不再等一轮
+    if (!UpdateFeed::allowsLegacyFallback(reason)) {
+        // 断网/超时时旧接口同样不通；清单验签或格式无效（Invalid）绝不能退回未签名旧接口。
         failCheck(failureReasonCode(reason));
         return;
     }
 
-    // invalid / rejected / server / 还没有清单：退回旧接口
+    // rejected / server / 还没有清单：退回旧接口（仅提示手动下载，不允许应用内自动安装）
     if (QDateTime::currentDateTime() < m_LegacyApiBlockedUntil) {
         qDebug() << "GitHub API is rate limited until" << m_LegacyApiBlockedUntil;
         failCheck(QStringLiteral("rejected"));
@@ -577,7 +584,6 @@ void AutoUpdateChecker::handleUpdateCheckRequestFinished(QNetworkReply* reply)
 
             // Try to find a platform-specific download URL from assets
             QString downloadUrl;
-            QString assetDigest;
             QJsonObject selectedAsset;
             QString expectedPrefix = getExpectedAssetPrefix();
             QString expectedSuffix = getExpectedAssetSuffix();
@@ -591,7 +597,6 @@ void AutoUpdateChecker::handleUpdateCheckRequestFinished(QNetworkReply* reply)
                 // 后备候选：后缀对得上但不带本机架构后缀的那个（旧 release 的命名）
                 QString fallbackUrl;
                 QString fallbackName;
-                QString fallbackDigest;
                 QJsonObject fallbackAsset;
 
                 for (const auto& asset : std::as_const(assets)) {
@@ -621,7 +626,6 @@ void AutoUpdateChecker::handleUpdateCheckRequestFinished(QNetworkReply* reply)
                         if (!preferredSuffix.isEmpty() &&
                             assetName.endsWith(preferredSuffix, Qt::CaseInsensitive)) {
                             downloadUrl = assetObj["browser_download_url"].toString();
-                            assetDigest = assetObj["digest"].toString();
                             selectedAsset = assetObj;
                             qDebug() << "Found matching asset for this architecture:" << assetName;
                             break;
@@ -642,7 +646,6 @@ void AutoUpdateChecker::handleUpdateCheckRequestFinished(QNetworkReply* reply)
                         if (fallbackUrl.isEmpty() && !isOtherArchAsset) {
                             fallbackUrl = assetObj["browser_download_url"].toString();
                             fallbackName = assetName;
-                            fallbackDigest = assetObj["digest"].toString();
                             fallbackAsset = assetObj;
                         }
                     }
@@ -650,7 +653,6 @@ void AutoUpdateChecker::handleUpdateCheckRequestFinished(QNetworkReply* reply)
 
                 if (downloadUrl.isEmpty() && !fallbackUrl.isEmpty()) {
                     downloadUrl = fallbackUrl;
-                    assetDigest = fallbackDigest;
                     selectedAsset = fallbackAsset;
                     qDebug() << "Found matching asset:" << fallbackName;
                 }
@@ -661,10 +663,12 @@ void AutoUpdateChecker::handleUpdateCheckRequestFinished(QNetworkReply* reply)
                 downloadUrl = releaseObj["html_url"].toString();
             }
 
-            offerUpdate(tagName, downloadUrl, assetDigest, releaseObj["html_url"].toString(),
+            // Legacy GitHub API responses are not signed by our manifest key:
+            // never allow in-app auto-installation from them (open release page/manual download).
+            offerUpdate(tagName, downloadUrl, QString(), releaseObj["html_url"].toString(),
                         selectedAsset["name"].toString(),
                         selectedAsset["size"].toVariant().toLongLong(),
-                        releaseObj["body"].toString());
+                        releaseObj["body"].toString(), false);
             finishCheck(true);
         } else if (res > 0) {
             qDebug() << "Current version is newer than latest release";

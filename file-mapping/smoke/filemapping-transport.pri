@@ -16,7 +16,7 @@ win32 {
     }
 
     INCLUDEPATH += $$PWD/../../libs/windows/include
-    LIBS += -llibssl -llibcrypto -lws2_32
+    LIBS += -llibssl -llibcrypto -lws2_32 -lcrypt32
 }
 
 unix:!macx {
@@ -25,7 +25,8 @@ unix:!macx {
 }
 
 macx {
-    LIBS += -lssl.3 -lcrypto.3
+    LIBS += -lssl.3 -lcrypto.3 -framework Security
+    SOURCES += $$PWD/../../app/backend/identitykeychain.mm
 }
 
 SOURCES += \
@@ -40,6 +41,7 @@ SOURCES += \
     $$PWD/../../app/streaming/filemappingwebsocket.cpp
 
 HEADERS += \
+    $$PWD/../../app/logredaction.h \
     $$PWD/../../app/backend/pairedcertificate.h \
     $$PWD/../../app/versionutils.h \
     $$PWD/../../app/backend/identitymanager.h \

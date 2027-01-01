@@ -6,4 +6,4 @@ TEMPLATE = app
 TARGET = usb_forwarding_environment_test
 SOURCES += main.cpp ../../app/backend/usbforwardingenvironment.cpp
 HEADERS += ../../app/backend/usbforwardingenvironment.h
-win32:LIBS += -ladvapi32
+win32:LIBS += -ladvapi32 -lshell32 -lole32 -luuid
