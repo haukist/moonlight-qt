@@ -6,10 +6,16 @@
 #include <QObject>
 
 static bool finderPasteboard = false;
+static bool concealedPasteboard = false;
 
 void setFinderPasteboardForTest(bool isFinder)
 {
     finderPasteboard = isFinder;
+}
+
+void setConcealedPasteboardForTest(bool isConcealed)
+{
+    concealedPasteboard = isConcealed;
 }
 
 extern "C" int ClipboardHelperPasteboardChangeCount()
@@ -29,6 +35,11 @@ extern "C" int ClipboardHelperPasteboardChangeCount()
 extern "C" bool ClipboardHelperIsFinderPasteboard()
 {
     return finderPasteboard;
+}
+
+extern "C" bool ClipboardHelperIsConcealedPasteboard()
+{
+    return concealedPasteboard;
 }
 
 extern "C" bool ClipboardHelperWritePasteboardCompound(const char*, const unsigned char*, int)

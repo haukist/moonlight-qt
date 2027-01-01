@@ -502,9 +502,28 @@ QMimeData* WaylandExtDataControl::cloneSelection()
         return nullptr;
     }
 
+    QDeadlineTimer deadline(kTransferTimeoutMs);
+    for (const QString& format : m_OfferedMimes) {
+        if (format.compare(QStringLiteral("x-kde-passwordManagerHint"), Qt::CaseInsensitive) == 0) {
+            const auto hintBytes = receive(format, deadline, 64);
+            if (!active()) {
+                return nullptr;
+            }
+            const QByteArray normalized = hintBytes ? hintBytes->trimmed().toLower() : QByteArray();
+            if (normalized != QByteArrayLiteral("false") && normalized != QByteArrayLiteral("0")) {
+                // Return only the concealed marker so ClipboardSync drops outbound
+                // sync without pulling secret text/images across the Wayland pipe.
+                auto concealed = std::make_unique<QMimeData>();
+                concealed->setData(QStringLiteral("x-kde-passwordManagerHint"),
+                                   hintBytes ? *hintBytes : QByteArrayLiteral("secret"));
+                return concealed.release();
+            }
+            break;
+        }
+    }
+
     // All formats share one time and memory budget. Read URI lists first so
     // a slow image cannot hide file references from the outbound guard.
-    QDeadlineTimer deadline(kTransferTimeoutMs);
     auto mime = std::make_unique<QMimeData>();
     const qint64 uriBytes = readUriList(*mime, deadline);
     if (uriBytes < 0) {

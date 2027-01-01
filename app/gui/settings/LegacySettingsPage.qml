@@ -155,14 +155,19 @@ Column {
             onToggled: function(value) { StreamingPreferences.quitAppAfter = value }
         }
 
-        // macOS only: host file copies are downloaded here immediately, which
-        // is wasted traffic when the paste never happens. Windows builds the
-        // virtual clipboard lazily instead, so the toggle does not apply.
         ToggleRow {
-            applicable: Qt.platform.os === "osx"
-            title: qsTr("Download files copied on the host")
-            searchKeywords: "Download files copied on the host clipboard file sync 剪贴板 文件同步"
-            description: qsTr("When a file is copied on the host PC, download it to this Mac right away so it can be pasted. Turn this off to skip those downloads; text and image clipboard sync keep working. Takes effect from the next streaming session.")
+            title: qsTr("Synchronize clipboard")
+            searchKeywords: "Synchronize clipboard sync privacy 剪贴板 同步"
+            description: qsTr("Synchronize text and images between this device and the host PC while streaming. Turn this off to keep your local clipboard private. Takes effect from the next streaming session.")
+            checked: StreamingPreferences.clipboardSyncEnabled
+            onToggled: function(value) { StreamingPreferences.clipboardSyncEnabled = value }
+        }
+
+        ToggleRow {
+            controlEnabled: StreamingPreferences.clipboardSyncEnabled
+            title: qsTr("Synchronize copied files via clipboard")
+            searchKeywords: "Synchronize copied files Download files copied on the host clipboard file sync 剪贴板 文件同步"
+            description: qsTr("Allow files copied on either device to be transferred through the clipboard during streaming. Turn this off to block both uploading local files and downloading host files while keeping text and image sync enabled. Takes effect from the next streaming session.")
             checked: StreamingPreferences.fileClipboardSyncEnabled
             onToggled: function(value) { StreamingPreferences.fileClipboardSyncEnabled = value }
         }

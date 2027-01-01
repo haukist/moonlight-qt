@@ -3,9 +3,6 @@
 #include "backend/identitymanager.h"
 #include "backend/nvcomputer.h"
 #include "clipboardipc.h"
-#ifdef Q_OS_MACOS
-#include "settings/streamingpreferences.h"
-#endif
 
 #include <QCoreApplication>
 #include <QDir>
@@ -18,10 +15,13 @@
 
 #include <Limelight.h>
 
-ClipboardHelperClient::ClipboardHelperClient(NvComputer* computer, QObject* parent)
+ClipboardHelperClient::ClipboardHelperClient(NvComputer* computer,
+                                             QObject* parent,
+                                             bool fileSyncEnabled)
     : QObject(parent),
       m_Computer(computer),
       m_Process(nullptr),
+      m_FileSyncEnabled(fileSyncEnabled),
       m_Enabled(false),
       m_Disabled(false),
       m_StopRequested(false),
@@ -340,13 +340,7 @@ bool ClipboardHelperClient::sendCurrentConfig()
         config.clientKeyPem = identity->getPrivateKey();
     }
 
-#ifdef Q_OS_MACOS
-    // macOS-only toggle: host file copies are offered as downloads here, so
-    // the user can opt out. Other platforms keep file sync enabled.
-    if (StreamingPreferences* prefs = StreamingPreferences::get()) {
-        config.fileSyncEnabled = prefs->fileClipboardSyncEnabled;
-    }
-#endif
+    config.fileSyncEnabled = m_FileSyncEnabled;
 
     if (config.address.isEmpty() || config.httpsPort == 0 ||
             config.serverCertPem.isEmpty() ||

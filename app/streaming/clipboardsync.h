@@ -207,17 +207,22 @@ public:
     // file clipboard to preserve a pending local file paste.
     static bool hasFileReferences(const QMimeData* mime);
 
+    // True when the clipboard carries a password-manager, concealed, or
+    // transient exclusion marker (macOS NSPasteboard concealed/transient types,
+    // Windows Cloud Clipboard / monitor exclusion formats, or Wayland/KDE
+    // x-kde-passwordManagerHint). Concealed content is never synced outbound.
+    static bool isConcealedClipboard(const QMimeData* mime);
+
     explicit ClipboardSync(const ClipboardSyncHostContext& hostContext = ClipboardSyncHostContext(),
                            QObject* parent = nullptr);
     ~ClipboardSync() override;
 
     void setHostContext(const ClipboardSyncHostContext& hostContext);
 
-    // Gate for host -> client file clipboard sync (KIND_FILE_OFFER and the
-    // file-offer REF blobs). Disabled by the macOS "Host Settings" toggle so
-    // a host file copy does not immediately download onto this client; text,
-    // image and other clipboard content keep syncing regardless. Defaults to
-    // enabled. Call on the thread the engine lives on.
+    // Gate for bidirectional file clipboard sync (inbound KIND_FILE_OFFER /
+    // file-offer REF blobs, outbound offerLocalFiles(), and KIND_FILE_PULL
+    // chunk uploads). Text and image clipboard sync keep working regardless.
+    // Defaults to enabled. Call on the thread the engine lives on.
     void setFileClipboardSyncEnabled(bool enabled);
     bool fileClipboardSyncEnabled() const { return m_FileSyncEnabled; }
 

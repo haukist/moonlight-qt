@@ -49,6 +49,11 @@ extern "C" bool ClipboardHelperIsFinderPasteboard()
     return finderCopy.load();
 }
 
+extern "C" bool ClipboardHelperIsConcealedPasteboard()
+{
+    return false;
+}
+
 extern "C" bool ClipboardHelperWritePasteboardCompound(const char*, const unsigned char*, int)
 {
     return false;

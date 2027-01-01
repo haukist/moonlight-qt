@@ -396,8 +396,9 @@ public:
     Q_PROPERTY(bool autoUpdateCheck MEMBER autoUpdateCheck NOTIFY autoUpdateCheckChanged)
     Q_PROPERTY(bool usbForwardingEnabled MEMBER usbForwardingEnabled NOTIFY usbForwardingEnabledChanged)
     Q_PROPERTY(QStringList usbForwardingBoundDevices READ usbForwardingBoundDevices WRITE setUsbForwardingBoundDevices NOTIFY usbForwardingBoundDevicesChanged)
-    // macOS only: when false, files copied on the host are not downloaded to
-    // this client. Text/image clipboard sync is unaffected.
+    Q_PROPERTY(bool clipboardSyncEnabled MEMBER clipboardSyncEnabled NOTIFY clipboardSyncChanged)
+    // When false, copied files are neither uploaded to the host nor downloaded
+    // from the host. Text/image clipboard sync is unaffected.
     Q_PROPERTY(bool fileClipboardSyncEnabled MEMBER fileClipboardSyncEnabled NOTIFY
                    fileClipboardSyncChanged)
 
@@ -523,6 +524,7 @@ public:
     OverlayMenuPosition overlayMenuPosition;
     bool autoUpdateCheck;
     bool usbForwardingEnabled;
+    bool clipboardSyncEnabled;
     bool fileClipboardSyncEnabled;
     RendererSelection rendererSelection;
 
@@ -613,6 +615,7 @@ signals:
     void autoUpdateCheckChanged();
     void usbForwardingEnabledChanged();
     void usbForwardingBoundDevicesChanged();
+    void clipboardSyncChanged();
     void fileClipboardSyncChanged();
     void rendererSelectionChanged();
 
