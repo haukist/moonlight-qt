@@ -107,6 +107,32 @@ int main(int argc, char** argv)
         }
     }
 
-    qInfo() << "PASS helper list parsing: dotted busid, occupied, fallbacks, empty, malformed";
+    // Windows 提权参数校验：拒绝引号注入、换行和畸形 GUID/busid。
+    if (!UsbForwardingBackend::isValidWindowsBusId(QStringLiteral("1-2")) ||
+        !UsbForwardingBackend::isValidWindowsBusId(QStringLiteral("12-34"))) {
+        qWarning() << "valid Windows busId rejected";
+        return 8;
+    }
+    for (const char* badBusId : {"", "0-1", "1-0", "1-2.3", "1-2\" --force", "1-2\n", "IncompatibleHub"}) {
+        if (UsbForwardingBackend::isValidWindowsBusId(QString::fromLatin1(badBusId))) {
+            qWarning() << "invalid Windows busId accepted:" << badBusId;
+            return 9;
+        }
+    }
+    if (!UsbForwardingBackend::isValidPersistedGuid(
+            QStringLiteral("a1b2c3d4-e5f6-7890-abcd-ef1234567890"))) {
+        qWarning() << "valid persistedGuid rejected";
+        return 10;
+    }
+    for (const char* badGuid : {"", "not-a-guid", "a1b2c3d4-e5f6-7890-abcd-ef1234567890\" --all",
+                                "a1b2c3d4-e5f6-7890-abcd-ef1234567890\n",
+                                "{a1b2c3d4-e5f6-7890-abcd-ef1234567890}"}) {
+        if (UsbForwardingBackend::isValidPersistedGuid(QString::fromLatin1(badGuid))) {
+            qWarning() << "invalid persistedGuid accepted:" << badGuid;
+            return 11;
+        }
+    }
+
+    qInfo() << "PASS helper list parsing and Windows runas identifier validation";
     return 0;
 }

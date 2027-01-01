@@ -30,7 +30,7 @@
 
 namespace {
 
-#ifndef Q_OS_DARWIN
+#if !defined(Q_OS_DARWIN) && !defined(Q_OS_LINUX)
 // 从 Windows 实例 ID（USB\VID_054C&PID_0CE6\...）解析出 "054c:0ce6"。
 QString vidPidFromInstanceId(const QString &instanceId)
 {
@@ -43,13 +43,6 @@ QString vidPidFromInstanceId(const QString &instanceId)
     }
     return vidMatch.captured(1).toLower() + QLatin1Char(':') + pidMatch.captured(1).toLower();
 }
-
-// "1-2" 这类真实 busid 才可绑定；"IncompatibleHub" 与空串都不可。
-bool isRealBusId(const QString &busId)
-{
-    static const QRegularExpression realRe(QStringLiteral("^[1-9][0-9]*-[1-9][0-9]*$"));
-    return realRe.match(busId).hasMatch();
-}
 #endif
 
 // macOS helper 的 busid 是 libusb 拓扑路径："1-2"，经 hub 时 "1-2.3"。
@@ -57,7 +50,7 @@ bool isRealBusId(const QString &busId)
 // Linux sysfs 的 busid 同为拓扑路径（"1-1"、"2-1.2"），共用同一校验。
 bool isTopologyBusId(const QString &busId)
 {
-    static const QRegularExpression topologyRe(QStringLiteral("^[1-9][0-9]*-[0-9]+(\\.[0-9]+)*$"));
+    static const QRegularExpression topologyRe(QStringLiteral("^[1-9][0-9]*-[0-9]+(\\.[0-9]+)*\\z"));
     return topologyRe.match(busId).hasMatch();
 }
 
@@ -526,7 +519,7 @@ void UsbForwardingBackend::refresh()
             const bool isBound = !persistedGuid.isEmpty();
             const bool isConnected = !busId.isEmpty();
             const bool isAttached = !clientIp.isEmpty();
-            const bool supported = isConnected && isRealBusId(busId);
+            const bool supported = isConnected && isValidWindowsBusId(busId);
 
             QVariantMap device;
             device.insert(QStringLiteral("busId"), busId);
@@ -751,6 +744,19 @@ void UsbForwardingBackend::markReplacedDevices(QVariantList &devices,
     }
 }
 
+bool UsbForwardingBackend::isValidWindowsBusId(const QString &busId)
+{
+    static const QRegularExpression realRe(QStringLiteral("^[1-9][0-9]*-[1-9][0-9]*\\z"));
+    return realRe.match(busId).hasMatch();
+}
+
+bool UsbForwardingBackend::isValidPersistedGuid(const QString &guid)
+{
+    static const QRegularExpression guidRe(
+        QStringLiteral("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\z"));
+    return guidRe.match(guid).hasMatch();
+}
+
 void UsbForwardingBackend::bind(const QString &busId)
 {
     if (busId.isEmpty()) {
@@ -782,15 +788,20 @@ void UsbForwardingBackend::bind(const QString &busId)
     }
     runPrivileged(QStringLiteral("bind"), busId, expectedIdentity);
 #else
+    if (!isValidWindowsBusId(busId)) {
+        emit operationFinished(false, tr("This USB device cannot be shared."));
+        return;
+    }
     const QString exe = UsbForwardingEnvironment::locateUsbipd();
     if (exe.isEmpty()) {
         emit operationFinished(false, tr("usbipd-win is not installed."));
         return;
     }
 #ifdef Q_OS_WIN32
+    const QString nativeExe = QDir::toNativeSeparators(exe);
     const QString params = QStringLiteral("bind --busid \"%1\"").arg(busId);
     const HINSTANCE result =
-        ShellExecuteW(nullptr, L"runas", reinterpret_cast<const wchar_t *>(exe.utf16()),
+        ShellExecuteW(nullptr, L"runas", reinterpret_cast<const wchar_t *>(nativeExe.utf16()),
                       reinterpret_cast<const wchar_t *>(params.utf16()), nullptr, SW_HIDE);
     const bool ok = reinterpret_cast<INT_PTR>(result) > 32;
 #else
@@ -827,11 +838,12 @@ void UsbForwardingBackend::unbind(const QString &busId, const QString &persisted
     runPrivileged(QStringLiteral("unbind"), busId);
 #else
     QStringList args;
-    if (!busId.isEmpty() && isRealBusId(busId)) {
+    if (!busId.isEmpty() && isValidWindowsBusId(busId)) {
         args << QStringLiteral("unbind") << QStringLiteral("--busid") << busId;
-    } else if (!persistedGuid.isEmpty()) {
+    } else if (!persistedGuid.isEmpty() && isValidPersistedGuid(persistedGuid)) {
         args << QStringLiteral("unbind") << QStringLiteral("--guid") << persistedGuid;
     } else {
+        emit operationFinished(false, tr("This USB device cannot be unshared."));
         return;
     }
     const QString exe = UsbForwardingEnvironment::locateUsbipd();
@@ -840,12 +852,13 @@ void UsbForwardingBackend::unbind(const QString &busId, const QString &persisted
         return;
     }
 #ifdef Q_OS_WIN32
+    const QString nativeExe = QDir::toNativeSeparators(exe);
     QString params;
     for (const QString &arg : args) {
         params += QLatin1Char('"') + arg + QLatin1String("\" ");
     }
     const HINSTANCE result =
-        ShellExecuteW(nullptr, L"runas", reinterpret_cast<const wchar_t *>(exe.utf16()),
+        ShellExecuteW(nullptr, L"runas", reinterpret_cast<const wchar_t *>(nativeExe.utf16()),
                       reinterpret_cast<const wchar_t *>(params.utf16()), nullptr, SW_HIDE);
     const bool ok = reinterpret_cast<INT_PTR>(result) > 32;
 #else

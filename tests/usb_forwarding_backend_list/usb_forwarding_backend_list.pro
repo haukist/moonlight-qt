@@ -17,4 +17,4 @@ HEADERS += \
     ../../app/backend/usbforwardingenvironment.h \
     ../../app/backend/usbforwardinglocalserver.h \
     ../../app/settings/streamingpreferences.h
-win32:LIBS += -ladvapi32 -lshell32
+win32:LIBS += -ladvapi32 -lshell32 -lole32 -luuid

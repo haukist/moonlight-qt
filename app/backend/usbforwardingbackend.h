@@ -61,6 +61,8 @@ public:
     static QString deviceIdentity(const QString &vidPid, const QString &serial);
     static QMap<QString, QString> parseBindIdentities(const QByteArray &bindingsFile);
     static void markReplacedDevices(QVariantList &devices, const QMap<QString, QString> &bindings);
+    static bool isValidWindowsBusId(const QString &busId);
+    static bool isValidPersistedGuid(const QString &guid);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void bind(const QString &busId);
