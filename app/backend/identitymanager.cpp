@@ -54,9 +54,8 @@ void cleanseByteArray(QByteArray& bytes)
 
 QByteArray dpapiEntropy(const QByteArray& pemCert)
 {
-    return QCryptographicHash::hash(
-        QByteArrayLiteral("MoonlightClientIdentityKeyV1:") + pemCert,
-        QCryptographicHash::Sha256);
+    return QCryptographicHash::hash(QByteArrayLiteral("MoonlightClientIdentityKeyV1:") + pemCert,
+                                    QCryptographicHash::Sha256);
 }
 
 QByteArray dpapiTransform(const QByteArray& pemCert, QByteArray inputBytes, bool encrypt)
@@ -66,21 +65,16 @@ QByteArray dpapiTransform(const QByteArray& pemCert, QByteArray inputBytes, bool
     }
 
     QByteArray entropyBytes = dpapiEntropy(pemCert);
-    DATA_BLOB entropy{
-        static_cast<DWORD>(entropyBytes.size()),
-        reinterpret_cast<BYTE*>(entropyBytes.data())
-    };
-    DATA_BLOB input{
-        static_cast<DWORD>(inputBytes.size()),
-        reinterpret_cast<BYTE*>(inputBytes.data())
-    };
+    DATA_BLOB entropy{ static_cast<DWORD>(entropyBytes.size()),
+                       reinterpret_cast<BYTE*>(entropyBytes.data()) };
+    DATA_BLOB input{ static_cast<DWORD>(inputBytes.size()),
+                     reinterpret_cast<BYTE*>(inputBytes.data()) };
     DATA_BLOB output{};
 
-    BOOL ok = encrypt
-        ? CryptProtectData(&input, nullptr, &entropy, nullptr, nullptr,
-                           CRYPTPROTECT_UI_FORBIDDEN, &output)
-        : CryptUnprotectData(&input, nullptr, &entropy, nullptr, nullptr,
-                             CRYPTPROTECT_UI_FORBIDDEN, &output);
+    BOOL ok = encrypt ? CryptProtectData(&input, nullptr, &entropy, nullptr, nullptr,
+                                         CRYPTPROTECT_UI_FORBIDDEN, &output)
+                      : CryptUnprotectData(&input, nullptr, &entropy, nullptr, nullptr,
+                                           CRYPTPROTECT_UI_FORBIDDEN, &output);
     cleanseByteArray(inputBytes);
     cleanseByteArray(entropyBytes);
 
@@ -95,8 +89,7 @@ QByteArray dpapiTransform(const QByteArray& pemCert, QByteArray inputBytes, bool
     return result;
 }
 
-bool saveProtectedPrivateKey(QSettings& settings,
-                             const QByteArray& pemCert,
+bool saveProtectedPrivateKey(QSettings& settings, const QByteArray& pemCert,
                              const QByteArray& privateKey)
 {
     QByteArray protectedBlob = dpapiTransform(pemCert, privateKey, true);
@@ -133,7 +126,8 @@ QString privateKeyFilePath(const QSettings& settings)
 {
     const QString settingsFile = settings.fileName();
 #if defined(Q_OS_DARWIN)
-    const bool useSiblingFile = !settingsFile.isEmpty() && settings.format() == QSettings::IniFormat;
+    const bool useSiblingFile =
+        !settingsFile.isEmpty() && settings.format() == QSettings::IniFormat;
 #else
     const bool useSiblingFile = !settingsFile.isEmpty();
 #endif
@@ -166,14 +160,13 @@ bool savePrivateKeyToFile(const QString& path, const QByteArray& privateKey)
     }
 
     const QByteArray encodedTarget = QFile::encodeName(path);
-    struct stat st {};
+    struct stat st{};
     if (::lstat(encodedTarget.constData(), &st) == 0) {
         if (!S_ISREG(st.st_mode)) {
             qWarning() << "Refusing to overwrite non-regular client private key path:" << path;
             return false;
         }
-    }
-    else if (errno != ENOENT) {
+    } else if (errno != ENOENT) {
         qWarning() << "Failed to stat client private key path:" << path;
         return false;
     }
@@ -183,9 +176,10 @@ bool savePrivateKeyToFile(const QString& path, const QByteArray& privateKey)
         qWarning() << "Failed to generate random temporary filename suffix for private key";
         return false;
     }
-    const QString tmpPath = path + QStringLiteral(".tmp.") +
-        QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(randomSuffix),
-                                       sizeof(randomSuffix)).toHex());
+    const QString tmpPath =
+        path + QStringLiteral(".tmp.") +
+        QString::fromLatin1(
+            QByteArray(reinterpret_cast<const char*>(randomSuffix), sizeof(randomSuffix)).toHex());
     const QByteArray encodedTmp = QFile::encodeName(tmpPath);
 
     int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW;
@@ -201,8 +195,7 @@ bool savePrivateKeyToFile(const QString& path, const QByteArray& privateKey)
     bool ok = (::fchmod(fd, 0600) == 0);
     qint64 offset = 0;
     while (ok && offset < privateKey.size()) {
-        ssize_t written = ::write(fd,
-                                  privateKey.constData() + offset,
+        ssize_t written = ::write(fd, privateKey.constData() + offset,
                                   static_cast<size_t>(privateKey.size() - offset));
         if (written < 0) {
             if (errno == EINTR) {
@@ -222,7 +215,7 @@ bool savePrivateKeyToFile(const QString& path, const QByteArray& privateKey)
     }
 
     if (ok) {
-        struct stat finalSt {};
+        struct stat finalSt{};
         if (::lstat(encodedTarget.constData(), &finalSt) == 0 && !S_ISREG(finalSt.st_mode)) {
             qWarning() << "Refusing to replace non-regular client private key path:" << path;
             ok = false;
@@ -253,12 +246,9 @@ QByteArray loadPrivateKeyFromFile(const QString& path)
         return {};
     }
 
-    struct stat st {};
-    if (::fstat(fd, &st) != 0 ||
-        !S_ISREG(st.st_mode) ||
-        st.st_uid != ::geteuid() ||
-        st.st_size <= 0 ||
-        st.st_size > kMaxPrivateKeyFileBytes) {
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != ::geteuid() ||
+        st.st_size <= 0 || st.st_size > kMaxPrivateKeyFileBytes) {
         ::close(fd);
         return {};
     }
@@ -314,8 +304,7 @@ QString keychainAccountName()
 }
 #endif
 
-bool saveProtectedPrivateKey(QSettings& settings,
-                             const QByteArray& pemCert,
+bool saveProtectedPrivateKey(QSettings& settings, const QByteArray& pemCert,
                              const QByteArray& privateKey)
 {
     Q_UNUSED(pemCert);
@@ -365,8 +354,7 @@ QByteArray loadProtectedPrivateKey(const QSettings& settings, const QByteArray& 
 
 #else
 
-bool saveProtectedPrivateKey(QSettings& settings,
-                             const QByteArray& pemCert,
+bool saveProtectedPrivateKey(QSettings& settings, const QByteArray& pemCert,
                              const QByteArray& privateKey)
 {
     Q_UNUSED(pemCert);
@@ -400,8 +388,7 @@ IdentityManager::get()
 }
 
 #ifdef IDENTITY_MANAGER_TEST
-void
-IdentityManager::resetForTesting()
+void IdentityManager::resetForTesting()
 {
     delete s_Im;
     s_Im = nullptr;
@@ -532,16 +519,14 @@ IdentityManager::IdentityManager()
     else if (getSslKey().isNull()) {
         qWarning() << "Private key is unreadable";
         createCredentials(settings);
-    }
-    else if (loadedFromLegacyPlaintext) {
+    } else if (loadedFromLegacyPlaintext) {
         if (saveProtectedPrivateKey(settings, m_CachedPemCert, m_CachedPrivateKey)) {
             qInfo() << "Migrated legacy plaintext client private key to protected storage";
+        } else {
+            qWarning() << "Failed to migrate legacy plaintext client private key; retaining "
+                          "existing settings";
         }
-        else {
-            qWarning() << "Failed to migrate legacy plaintext client private key; retaining existing settings";
-        }
-    }
-    else if (settings.contains(SER_KEY)) {
+    } else if (settings.contains(SER_KEY)) {
         settings.remove(SER_KEY);
         settings.sync();
     }
@@ -614,8 +599,7 @@ IdentityManager::getSslKey()
         if (mem->data != nullptr && mem->length > 0) {
             OPENSSL_cleanse(mem->data, mem->length);
         }
-        m_CachedSslKey = QSslKey(keyPem,
-                                 getSslCertificate().publicKey().algorithm());
+        m_CachedSslKey = QSslKey(keyPem, getSslCertificate().publicKey().algorithm());
         cleanseByteArray(keyPem);
 
         BIO_free(bio);

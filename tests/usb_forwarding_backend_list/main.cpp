@@ -117,7 +117,8 @@ int main(int argc, char** argv)
         qWarning() << "valid Windows busId rejected";
         return 8;
     }
-    for (const char* badBusId : {"", "0-1", "1-0", "1-2.3", "1-2\" --force", "1-2\n", "IncompatibleHub"}) {
+    for (const char* badBusId :
+         { "", "0-1", "1-0", "1-2.3", "1-2\" --force", "1-2\n", "IncompatibleHub" }) {
         if (UsbForwardingBackend::isValidWindowsBusId(QString::fromLatin1(badBusId))) {
             qWarning() << "invalid Windows busId accepted:" << badBusId;
             return 9;
@@ -128,9 +129,9 @@ int main(int argc, char** argv)
         qWarning() << "valid persistedGuid rejected";
         return 10;
     }
-    for (const char* badGuid : {"", "not-a-guid", "a1b2c3d4-e5f6-7890-abcd-ef1234567890\" --all",
-                                "a1b2c3d4-e5f6-7890-abcd-ef1234567890\n",
-                                "{a1b2c3d4-e5f6-7890-abcd-ef1234567890}"}) {
+    for (const char* badGuid :
+         { "", "not-a-guid", "a1b2c3d4-e5f6-7890-abcd-ef1234567890\" --all",
+           "a1b2c3d4-e5f6-7890-abcd-ef1234567890\n", "{a1b2c3d4-e5f6-7890-abcd-ef1234567890}" }) {
         if (UsbForwardingBackend::isValidPersistedGuid(QString::fromLatin1(badGuid))) {
             qWarning() << "invalid persistedGuid accepted:" << badGuid;
             return 11;
@@ -163,7 +164,8 @@ int main(int argc, char** argv)
             qputenv("MOONLIGHT_USB_HELPER", savedEnv);
         }
         if (located == QFileInfo(fakeHelper).canonicalFilePath()) {
-            qWarning() << "release locateHelper must ignore MOONLIGHT_USB_HELPER and CWD:" << located;
+            qWarning() << "release locateHelper must ignore MOONLIGHT_USB_HELPER and CWD:"
+                       << located;
             return 14;
         }
     }

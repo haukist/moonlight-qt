@@ -256,7 +256,8 @@ bool verifyProtocolRemoteVfsRejectsOversizedRead(QTextStream& err)
 {
     auto client = std::make_shared<OversizedReadProtocolClient>();
     ProtocolRemoteVfs vfs(client, 1000);
-    const VfsItemId itemId = ProtocolRemoteVfs::nodeId(QStringLiteral("docs"), QStringLiteral("sample.bin"));
+    const VfsItemId itemId =
+        ProtocolRemoteVfs::nodeId(QStringLiteral("docs"), QStringLiteral("sample.bin"));
     OpenResult opened = vfs.open(itemId);
 
     bool ok = true;
@@ -272,7 +273,8 @@ bool verifyProtocolRemoteVfsRejectsOversizedRead(QTextStream& err)
 
     client->setOversized(true);
     ReadResult oversized = vfs.read(opened.handle, 0, 16);
-    ok &= require(!oversized.ok() && oversized.error.kind == ErrorKind::Internal && oversized.data.isEmpty(),
+    ok &= require(!oversized.ok() && oversized.error.kind == ErrorKind::Internal &&
+                      oversized.data.isEmpty(),
                   QStringLiteral("ProtocolRemoteVfs did not reject oversized read response"), err);
 
     vfs.close(opened.handle);

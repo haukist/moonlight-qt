@@ -139,9 +139,9 @@ bool AutoUpdateChecker::canInstallUpdate(const QString& url) const
 void AutoUpdateChecker::installUpdate(QString url)
 {
     if (!canInstallUpdate(url)) {
-        emit onPortableUpdateFailed(
-            tr("This update cannot be installed automatically because it lacks a verified signature. "
-               "Please download and install it from the release page."));
+        emit onPortableUpdateFailed(tr(
+            "This update cannot be installed automatically because it lacks a verified signature. "
+            "Please download and install it from the release page."));
         return;
     }
     m_PortableUpdateInstaller->installUpdate(url, m_UpdateAssetDigest);

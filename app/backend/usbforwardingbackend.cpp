@@ -50,7 +50,8 @@ QString vidPidFromInstanceId(const QString &instanceId)
 // Linux sysfs 的 busid 同为拓扑路径（"1-1"、"2-1.2"），共用同一校验。
 bool isTopologyBusId(const QString &busId)
 {
-    static const QRegularExpression topologyRe(QStringLiteral("^[1-9][0-9]*-[0-9]+(\\.[0-9]+)*\\z"));
+    static const QRegularExpression topologyRe(
+        QStringLiteral("^[1-9][0-9]*-[0-9]+(\\.[0-9]+)*\\z"));
     return topologyRe.match(busId).hasMatch();
 }
 
@@ -819,8 +820,8 @@ bool UsbForwardingBackend::isValidWindowsBusId(const QString &busId)
 
 bool UsbForwardingBackend::isValidPersistedGuid(const QString &guid)
 {
-    static const QRegularExpression guidRe(
-        QStringLiteral("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\z"));
+    static const QRegularExpression guidRe(QStringLiteral(
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\z"));
     return guidRe.match(guid).hasMatch();
 }
 

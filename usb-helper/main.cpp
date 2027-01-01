@@ -293,11 +293,10 @@ int runServe(const std::vector<std::string>& bindBusIds,
 
 void usage()
 {
-    std::fprintf(stderr,
-                 "usage: moonlight-usbd --version\n"
-                 "       moonlight-usbd list --json\n"
-                 "       moonlight-usbd serve --bind <busid> [--bind <busid>...]"
-                 " --listen <loopback:port>\n");
+    std::fprintf(stderr, "usage: moonlight-usbd --version\n"
+                         "       moonlight-usbd list --json\n"
+                         "       moonlight-usbd serve --bind <busid> [--bind <busid>...]"
+                         " --listen <loopback:port>\n");
 }
 
 } // namespace

@@ -25,8 +25,7 @@ public:
     get();
 
 #ifdef IDENTITY_MANAGER_TEST
-    static void
-    resetForTesting();
+    static void resetForTesting();
 #endif
 
 private:

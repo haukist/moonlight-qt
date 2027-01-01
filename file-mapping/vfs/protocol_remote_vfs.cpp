@@ -179,11 +179,13 @@ ReadResult ProtocolRemoteVfs::read(const ReadHandle& handle, quint64 offset, qui
         result.error = Error::make(ErrorKind::Unsupported, QStringLiteral("Cannot read a directory"));
         return result;
     }
-    ReadResult readResult = m_Client->read(current.item.mappingId, current.item.remotePath, offset, length, m_TimeoutMs);
-    if (readResult.ok() && static_cast<quint64>(readResult.data.size()) > static_cast<quint64>(length)) {
+    ReadResult readResult = m_Client->read(current.item.mappingId, current.item.remotePath, offset,
+                                           length, m_TimeoutMs);
+    if (readResult.ok() &&
+        static_cast<quint64>(readResult.data.size()) > static_cast<quint64>(length)) {
         readResult.data.clear();
-        readResult.error = Error::make(ErrorKind::Internal,
-                                       QStringLiteral("Remote file read exceeded requested length"));
+        readResult.error = Error::make(
+            ErrorKind::Internal, QStringLiteral("Remote file read exceeded requested length"));
     }
     return readResult;
 }

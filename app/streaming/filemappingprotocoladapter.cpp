@@ -220,9 +220,9 @@ FileMapping::ReadResult FileMappingProtocolAdapter::read(const QString& mappingI
 
     QByteArray decoded = QByteArray::fromBase64(dataValue.toString().toUtf8());
     if (static_cast<quint64>(decoded.size()) > static_cast<quint64>(length)) {
-        result.error = FileMapping::Error::make(
-            FileMapping::ErrorKind::Internal,
-            QStringLiteral("Host returned more file data than requested"));
+        result.error =
+            FileMapping::Error::make(FileMapping::ErrorKind::Internal,
+                                     QStringLiteral("Host returned more file data than requested"));
         return result;
     }
 

@@ -809,7 +809,8 @@ NvHTTP::openConnection(QUrl baseUrl,
     if (!reply->isFinished())
     {
         if (logLevel >= NvLogLevel::NVLL_ERROR) {
-            qWarning() << "Aborting timed out request for" << LogRedaction::redacted(url.toString());
+            qWarning() << "Aborting timed out request for"
+                       << LogRedaction::redacted(url.toString());
         }
         reply->abort();
     }

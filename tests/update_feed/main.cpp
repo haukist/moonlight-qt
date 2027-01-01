@@ -827,11 +827,12 @@ bool everyFailureHasARuleForTheLegacyApi(QTextStream& err)
                       !UpdateFeed::isNetworkLayerFailure(FailureReason::Invalid) &&
                       !UpdateFeed::isNetworkLayerFailure(FailureReason::NotFound),
                   QStringLiteral("non-network reasons are not network-layer failures"), err);
-    ok &= require(!UpdateFeed::allowsLegacyFallback(FailureReason::Offline) &&
-                      !UpdateFeed::allowsLegacyFallback(FailureReason::Timeout) &&
-                      !UpdateFeed::allowsLegacyFallback(FailureReason::Invalid),
-                  QStringLiteral("offline, timeout, and invalid manifests never fall back to the legacy API"),
-                  err);
+    ok &= require(
+        !UpdateFeed::allowsLegacyFallback(FailureReason::Offline) &&
+            !UpdateFeed::allowsLegacyFallback(FailureReason::Timeout) &&
+            !UpdateFeed::allowsLegacyFallback(FailureReason::Invalid),
+        QStringLiteral("offline, timeout, and invalid manifests never fall back to the legacy API"),
+        err);
     ok &= require(UpdateFeed::allowsLegacyFallback(FailureReason::Rejected) &&
                       UpdateFeed::allowsLegacyFallback(FailureReason::Server) &&
                       UpdateFeed::allowsLegacyFallback(FailureReason::NotFound),

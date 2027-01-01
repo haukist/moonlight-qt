@@ -260,12 +260,11 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
     QByteArray aesKey = QCryptographicHash::hash(saltedPin, hashAlgo);
     aesKey.truncate(16);
 
-    QString getCert = m_Http.openConnectionToString(m_Http.m_BaseUrlHttp,
-                                                    "pair",
-                                                    "devicename=roth&updateState=1&phrase=getservercert&salt=" +
-                                                    salt.toHex() + "&clientcert=" + IdentityManager::get()->getCertificate().toHex(),
-                                                    0,
-                                                    NvHTTP::NVLL_NONE);
+    QString getCert = m_Http.openConnectionToString(
+        m_Http.m_BaseUrlHttp, "pair",
+        "devicename=roth&updateState=1&phrase=getservercert&salt=" + salt.toHex() +
+            "&clientcert=" + IdentityManager::get()->getCertificate().toHex(),
+        0, NvHTTP::NVLL_NONE);
     verifyPairingStage(getCert, "pair stage 1 getservercert");
     if (NvHTTP::getXmlString(getCert, "paired") != "1")
     {
@@ -300,12 +299,10 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
 
     QByteArray randomChallenge = generateRandomBytes(16);
     QByteArray encryptedChallenge = encrypt(randomChallenge, aesKey);
-    QString challengeXml = m_Http.openConnectionToString(m_Http.m_BaseUrlHttp,
-                                                         "pair",
-                                                         "devicename=roth&updateState=1&clientchallenge=" +
-                                                         encryptedChallenge.toHex(),
-                                                         REQUEST_TIMEOUT_MS,
-                                                         NvHTTP::NVLL_NONE);
+    QString challengeXml = m_Http.openConnectionToString(
+        m_Http.m_BaseUrlHttp, "pair",
+        "devicename=roth&updateState=1&clientchallenge=" + encryptedChallenge.toHex(),
+        REQUEST_TIMEOUT_MS, NvHTTP::NVLL_NONE);
     verifyPairingStage(challengeXml, "pair stage 2 clientchallenge");
     if (NvHTTP::getXmlString(challengeXml, "paired") != "1")
     {
@@ -332,12 +329,11 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
     QByteArray paddedHash = QCryptographicHash::hash(challengeResponse, hashAlgo);
     paddedHash.resize(32);
     QByteArray encryptedChallengeResponseHash = encrypt(paddedHash, aesKey);
-    QString respXml = m_Http.openConnectionToString(m_Http.m_BaseUrlHttp,
-                                                    "pair",
-                                                    "devicename=roth&updateState=1&serverchallengeresp=" +
-                                                    encryptedChallengeResponseHash.toHex(),
-                                                    REQUEST_TIMEOUT_MS,
-                                                    NvHTTP::NVLL_NONE);
+    QString respXml =
+        m_Http.openConnectionToString(m_Http.m_BaseUrlHttp, "pair",
+                                      "devicename=roth&updateState=1&serverchallengeresp=" +
+                                          encryptedChallengeResponseHash.toHex(),
+                                      REQUEST_TIMEOUT_MS, NvHTTP::NVLL_NONE);
     verifyPairingStage(respXml, "pair stage 3 serverchallengeresp");
     if (NvHTTP::getXmlString(respXml, "paired") != "1")
     {
@@ -380,12 +376,10 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
     clientPairingSecret.append(clientSecretData);
     clientPairingSecret.append(signMessage(clientSecretData));
 
-    QString secretRespXml = m_Http.openConnectionToString(m_Http.m_BaseUrlHttp,
-                                                          "pair",
-                                                          "devicename=roth&updateState=1&clientpairingsecret=" +
-                                                          clientPairingSecret.toHex(),
-                                                          REQUEST_TIMEOUT_MS,
-                                                          NvHTTP::NVLL_NONE);
+    QString secretRespXml = m_Http.openConnectionToString(
+        m_Http.m_BaseUrlHttp, "pair",
+        "devicename=roth&updateState=1&clientpairingsecret=" + clientPairingSecret.toHex(),
+        REQUEST_TIMEOUT_MS, NvHTTP::NVLL_NONE);
     verifyPairingStage(secretRespXml, "pair stage 4 clientpairingsecret");
     if (NvHTTP::getXmlString(secretRespXml, "paired") != "1")
     {
@@ -394,11 +388,9 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
         return PairState::FAILED;
     }
 
-    QString pairChallengeXml = m_Http.openConnectionToString(m_Http.m_BaseUrlHttps,
-                                                             "pair",
-                                                             "devicename=roth&updateState=1&phrase=pairchallenge",
-                                                             REQUEST_TIMEOUT_MS,
-                                                             NvHTTP::NVLL_NONE);
+    QString pairChallengeXml = m_Http.openConnectionToString(
+        m_Http.m_BaseUrlHttps, "pair", "devicename=roth&updateState=1&phrase=pairchallenge",
+        REQUEST_TIMEOUT_MS, NvHTTP::NVLL_NONE);
     verifyPairingStage(pairChallengeXml, "pair stage 5 pairchallenge");
     if (NvHTTP::getXmlString(pairChallengeXml, "paired") != "1")
     {

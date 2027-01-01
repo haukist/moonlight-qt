@@ -15,21 +15,11 @@
 
 #include <Limelight.h>
 
-ClipboardHelperClient::ClipboardHelperClient(NvComputer* computer,
-                                             QObject* parent,
+ClipboardHelperClient::ClipboardHelperClient(NvComputer* computer, QObject* parent,
                                              bool fileSyncEnabled)
-    : QObject(parent),
-      m_Computer(computer),
-      m_Process(nullptr),
-      m_FileSyncEnabled(fileSyncEnabled),
-      m_Enabled(false),
-      m_Disabled(false),
-      m_StopRequested(false),
-      m_HelperReady(false),
-      m_ConfigSequence(0),
-      m_NextSequence(1),
-      m_NextRestartTicks(0),
-      m_RestartAttempts(0),
+    : QObject(parent), m_Computer(computer), m_Process(nullptr), m_FileSyncEnabled(fileSyncEnabled),
+      m_Enabled(false), m_Disabled(false), m_StopRequested(false), m_HelperReady(false),
+      m_ConfigSequence(0), m_NextSequence(1), m_NextRestartTicks(0), m_RestartAttempts(0),
       m_DroppedInboundFrames(0)
 {
 }

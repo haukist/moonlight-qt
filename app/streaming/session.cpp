@@ -5053,12 +5053,11 @@ void Session::start()
     // ClipboardHelperClient and flushed from the SDL loop.
     if (m_Preferences->clipboardSyncEnabled) {
         if (m_ClipboardHelper == nullptr) {
-            m_ClipboardHelper = new ClipboardHelperClient(
-                m_Computer, this, m_Preferences->fileClipboardSyncEnabled);
+            m_ClipboardHelper = new ClipboardHelperClient(m_Computer, this,
+                                                          m_Preferences->fileClipboardSyncEnabled);
             m_ClipboardHelper->start();
         }
-    }
-    else {
+    } else {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Clipboard sync disabled by user preference; helper not started");
     }

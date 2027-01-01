@@ -18,7 +18,8 @@ static NSDictionary* baseQuery(const QString& account)
 QByteArray readPrivateKey(const QString& account)
 {
     @autoreleasepool {
-        NSMutableDictionary* query = [NSMutableDictionary dictionaryWithDictionary:baseQuery(account)];
+        NSMutableDictionary* query =
+            [NSMutableDictionary dictionaryWithDictionary:baseQuery(account)];
         query[(__bridge id)kSecReturnData] = @YES;
         query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
         CFTypeRef result = nullptr;
@@ -43,9 +44,11 @@ bool writePrivateKey(const QString& account, const QByteArray& value)
                                       length:static_cast<NSUInteger>(value.size())];
         NSDictionary* update = @{
             (__bridge id)kSecValueData : data,
-            (__bridge id)kSecAttrAccessible : (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            (__bridge id)
+            kSecAttrAccessible : (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         };
-        OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)update);
+        OSStatus status =
+            SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)update);
         if (status == errSecItemNotFound) {
             NSMutableDictionary* entry = [NSMutableDictionary dictionaryWithDictionary:query];
             [entry addEntriesFromDictionary:update];

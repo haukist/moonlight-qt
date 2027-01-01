@@ -14,8 +14,7 @@ class ClipboardHelperClient : public QObject
     Q_OBJECT
 
 public:
-    explicit ClipboardHelperClient(NvComputer* computer,
-                                   QObject* parent = nullptr,
+    explicit ClipboardHelperClient(NvComputer* computer, QObject* parent = nullptr,
                                    bool fileSyncEnabled = true);
     ~ClipboardHelperClient() override;
 

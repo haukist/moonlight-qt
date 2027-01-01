@@ -362,7 +362,7 @@ int main(int argc, char* argv[])
     const QFileInfo settingsInfo(settings.fileName());
     const QString keyFilePath =
         settingsInfo.dir().filePath(settingsInfo.completeBaseName() + QStringLiteral(".key"));
-    struct stat keyStat {};
+    struct stat keyStat{};
     if (!require(::lstat(QFile::encodeName(keyFilePath).constData(), &keyStat) == 0 &&
                      S_ISREG(keyStat.st_mode) && (keyStat.st_mode & 0777) == 0600,
                  QStringLiteral("Unix private key file is a regular file with 0600 permissions"),
@@ -439,23 +439,24 @@ int main(int argc, char* argv[])
 
     // Verify log redaction masks streaming keys and all pairing cryptographic parameters.
     {
-        const QString pairLog = LogRedaction::redacted(QStringLiteral(
-            "Executing request: \"http://10.0.0.5:47989/pair?salt=001122aabb&"
-            "clientcert=deadbeef&clientchallenge=112233&serverchallengeresp=445566&"
-            "clientpairingsecret=778899&devicename=roth&not_a_salt=keep\""));
-        if (!require(pairLog.contains(QStringLiteral("?salt=REDACTED&")) &&
-                         pairLog.contains(QStringLiteral("&clientcert=REDACTED&")) &&
-                         pairLog.contains(QStringLiteral("&clientchallenge=REDACTED&")) &&
-                         pairLog.contains(QStringLiteral("&serverchallengeresp=REDACTED&")) &&
-                         pairLog.contains(QStringLiteral("&clientpairingsecret=REDACTED&")) &&
-                         pairLog.contains(QStringLiteral("&devicename=roth&not_a_salt=keep\"")) &&
-                         !pairLog.contains(QStringLiteral("001122aabb")) &&
-                         !pairLog.contains(QStringLiteral("deadbeef")) &&
-                         !pairLog.contains(QStringLiteral("112233")) &&
-                         !pairLog.contains(QStringLiteral("445566")) &&
-                         !pairLog.contains(QStringLiteral("778899")),
-                     QStringLiteral("pairing cryptographic query parameters are redacted from logs"),
-                     err)) {
+        const QString pairLog = LogRedaction::redacted(
+            QStringLiteral("Executing request: \"http://10.0.0.5:47989/pair?salt=001122aabb&"
+                           "clientcert=deadbeef&clientchallenge=112233&serverchallengeresp=445566&"
+                           "clientpairingsecret=778899&devicename=roth&not_a_salt=keep\""));
+        if (!require(
+                pairLog.contains(QStringLiteral("?salt=REDACTED&")) &&
+                    pairLog.contains(QStringLiteral("&clientcert=REDACTED&")) &&
+                    pairLog.contains(QStringLiteral("&clientchallenge=REDACTED&")) &&
+                    pairLog.contains(QStringLiteral("&serverchallengeresp=REDACTED&")) &&
+                    pairLog.contains(QStringLiteral("&clientpairingsecret=REDACTED&")) &&
+                    pairLog.contains(QStringLiteral("&devicename=roth&not_a_salt=keep\"")) &&
+                    !pairLog.contains(QStringLiteral("001122aabb")) &&
+                    !pairLog.contains(QStringLiteral("deadbeef")) &&
+                    !pairLog.contains(QStringLiteral("112233")) &&
+                    !pairLog.contains(QStringLiteral("445566")) &&
+                    !pairLog.contains(QStringLiteral("778899")),
+                QStringLiteral("pairing cryptographic query parameters are redacted from logs"),
+                err)) {
             return 1;
         }
 

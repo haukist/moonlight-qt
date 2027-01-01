@@ -236,12 +236,11 @@ int main(int argc, char* argv[])
         ok &= require(BoxArtPath::isSafeHostUuid(QString::fromLatin1(validUuid)),
                       QStringLiteral("valid host UUID must be accepted: %1").arg(validUuid), err);
     }
-    for (const char* invalidUuid :
-         { "", ".", "..", "../victim", "a/b", "a\\b", "/tmp/victim", "C:victim", "-leading",
-           "host\n", "host id" }) {
-        ok &= require(!BoxArtPath::isSafeHostUuid(QString::fromLatin1(invalidUuid)),
-                      QStringLiteral("unsafe host UUID must be rejected: %1").arg(invalidUuid),
-                      err);
+    for (const char* invalidUuid : { "", ".", "..", "../victim", "a/b", "a\\b", "/tmp/victim",
+                                     "C:victim", "-leading", "host\n", "host id" }) {
+        ok &=
+            require(!BoxArtPath::isSafeHostUuid(QString::fromLatin1(invalidUuid)),
+                    QStringLiteral("unsafe host UUID must be rejected: %1").arg(invalidUuid), err);
     }
 
     QTemporaryDir boxArtSandbox;
@@ -261,16 +260,17 @@ int main(int argc, char* argv[])
         const QString traversalUuid = QStringLiteral("../victim");
         const QString hashedPath = BoxArtPath::filePathFor(cacheDir, traversalUuid, 42);
         const QString canonicalCache = QFileInfo(cachePath).canonicalFilePath();
-        ok &= require(!hashedPath.isEmpty() &&
-                          QFileInfo(hashedPath).dir().canonicalPath().startsWith(canonicalCache +
-                                                                                 QLatin1Char('/')),
+        ok &= require(!hashedPath.isEmpty() && QFileInfo(hashedPath)
+                                                   .dir()
+                                                   .canonicalPath()
+                                                   .startsWith(canonicalCache + QLatin1Char('/')),
                       QStringLiteral("hashed box art path stays inside cache directory"), err);
         BoxArtPath::deleteCacheFor(cacheDir, traversalUuid);
         BoxArtPath::deleteCacheFor(cacheDir, QStringLiteral(".."));
         BoxArtPath::deleteCacheFor(cacheDir, victimPath);
-        ok &= require(QFileInfo::exists(victimMarker.fileName()),
-                      QStringLiteral("traversal and absolute UUIDs must never delete outside cache"),
-                      err);
+        ok &= require(
+            QFileInfo::exists(victimMarker.fileName()),
+            QStringLiteral("traversal and absolute UUIDs must never delete outside cache"), err);
 
         const QString normalUuid = QStringLiteral("550e8400-e29b-41d4-a716-446655440000");
         const QString normalFile = BoxArtPath::filePathFor(cacheDir, normalUuid, 7);
