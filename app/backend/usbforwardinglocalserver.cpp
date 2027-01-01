@@ -5,6 +5,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRegularExpression>
 
 // The helper prints "READY <port>" on stdout once its USB/IP listener is up
 // and an "ERROR {json...}" line instead when it cannot serve. After that
@@ -82,8 +83,19 @@ bool UsbForwardingLocalServer::start(const QStringList& busIds, quint16* actualP
         return false;
     }
 
+    static const QRegularExpression topologyRe(
+        QStringLiteral("^[1-9][0-9]*-[0-9]+(\\.[0-9]+)*\\z"));
+    if (busIds.isEmpty()) {
+        *error = QStringLiteral("invalid_busid");
+        return false;
+    }
+
     QStringList arguments = { QStringLiteral("serve"), QStringLiteral("--listen"), QStringLiteral("127.0.0.1:0") };
     for (const QString& busId : busIds) {
+        if (!topologyRe.match(busId).hasMatch()) {
+            *error = QStringLiteral("invalid_busid");
+            return false;
+        }
         arguments << QStringLiteral("--bind") << busId;
     }
 

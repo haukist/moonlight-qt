@@ -172,6 +172,88 @@ public:
                         << installRetry.exitCode << installRetry.standardError;
             return 1;
         }
+
+        // Strict BUSID validation must reject traversal (".."), leading hyphens ("-1"), and multiline payloads.
+        for (const QString &badBusId : { QStringLiteral(".."), QStringLiteral("-1"), QStringLiteral("0-1"),
+                                         QStringLiteral("1-1\n1-2"), QStringLiteral("1-1\n../escape") }) {
+            const ProcessResult badRes =
+                runHelper(installedHelperPath, { QStringLiteral("unbind"), badBusId });
+            if (!badRes.finished || badRes.exitCode != 2 ||
+                !badRes.standardError.contains("invalid busid")) {
+                qCritical() << "helper failed to reject unsafe BUSID:" << badBusId
+                            << badRes.exitCode << badRes.standardError;
+                return 1;
+            }
+        }
+
+        // Loopback firewall fail-closed and idle cleanup tests with mock nft/usbipd/pgrep/pkill.
+        writeFile(devicePath + QStringLiteral("/idVendor"), "076b\n");
+        writeFile(devicePath + QStringLiteral("/idProduct"), "6666\n");
+        writeFile(devicePath + QStringLiteral("/serial"), "spike0001\n");
+        const QString fwModePath = root.filePath(QStringLiteral("fw.mode"));
+        const QString nftLogPath = root.filePath(QStringLiteral("nft.log"));
+        const QString usbipdLogPath = root.filePath(QStringLiteral("usbipd.log"));
+        const QString pkillLogPath = root.filePath(QStringLiteral("pkill.log"));
+        if (!writeExecutable(QDir(commandsPath).filePath(QStringLiteral("pgrep")),
+                             QByteArray("#!/bin/sh\nexit 1\n")) ||
+            !writeExecutable(QDir(commandsPath).filePath(QStringLiteral("pkill")),
+                             QByteArray("#!/bin/sh\necho \"$*\" >> ") + shellQuote(pkillLogPath) +
+                                 "\nexit 0\n") ||
+            !writeExecutable(QDir(commandsPath).filePath(QStringLiteral("usbipd")),
+                             QByteArray("#!/bin/sh\necho \"$*\" >> ") + shellQuote(usbipdLogPath) +
+                                 "\nexit 0\n") ||
+            !writeExecutable(QDir(commandsPath).filePath(QStringLiteral("iptables")),
+                             QByteArray("#!/bin/sh\nexit 1\n")) ||
+            !writeExecutable(QDir(commandsPath).filePath(QStringLiteral("nft")),
+                             QByteArray("#!/bin/sh\nif [ \"$(/bin/cat ") + shellQuote(fwModePath) +
+                                 ")\" = fail ]; then exit 1; fi\n"
+                                 "echo \"ARGS:$*\" >> " + shellQuote(nftLogPath) + "\n"
+                                 "if [ \"$1\" = \"-f\" ]; then /bin/cat >> " + shellQuote(nftLogPath) + "; fi\n"
+                                 "exit 0\n")) {
+            qCritical() << "could not create mock firewall/usbipd commands";
+            return 1;
+        }
+
+        // Fail closed when firewall cannot be configured: must NOT start usbipd.
+        writeFile(fwModePath, "fail\n");
+        const ProcessResult fwFail = runHelper(
+            installedHelperPath,
+            { QStringLiteral("bind"), QStringLiteral("1-1"), QStringLiteral("076b:6666:spike0001") });
+        if (!fwFail.finished || fwFail.exitCode != 9 ||
+            !fwFail.standardError.contains("loopback_firewall_failed") ||
+            !readFile(usbipdLogPath).isEmpty()) {
+            qCritical() << "bind did not fail closed when loopback firewall failed"
+                        << fwFail.exitCode << fwFail.standardError << readFile(usbipdLogPath);
+            return 1;
+        }
+
+        // Succeed when nft succeeds: installs loopback rule, starts usbipd -4 -D,
+        // and tears down daemon + nft table when the last device is unbound.
+        writeFile(fwModePath, "ok\n");
+        const ProcessResult bindOk = runHelper(
+            installedHelperPath,
+            { QStringLiteral("bind"), QStringLiteral("1-1"), QStringLiteral("076b:6666:spike0001") });
+        const QByteArray nftAfterBind = readFile(nftLogPath);
+        const QByteArray usbipdAfterBind = readFile(usbipdLogPath);
+        if (!bindOk.finished || bindOk.exitCode != 0 ||
+            !nftAfterBind.contains("table inet moonlight_usbip") ||
+            !nftAfterBind.contains("iifname != \"lo\" tcp dport 3240 drop") ||
+            !usbipdAfterBind.contains("-4 -D")) {
+            qCritical() << "bind did not configure loopback firewall and usbipd -4 -D"
+                        << bindOk.exitCode << bindOk.standardError << nftAfterBind << usbipdAfterBind;
+            return 1;
+        }
+
+        const ProcessResult unbindLast =
+            runHelper(installedHelperPath, { QStringLiteral("unbind"), QStringLiteral("1-1") });
+        if (!unbindLast.finished || unbindLast.exitCode != 0 ||
+            !readFile(pkillLogPath).contains("-x usbipd") ||
+            !readFile(nftLogPath).contains("delete table inet moonlight_usbip")) {
+            qCritical() << "unbinding last device did not stop managed usbipd and remove nft table"
+                        << unbindLast.exitCode << unbindLast.standardError
+                        << readFile(pkillLogPath) << readFile(nftLogPath);
+            return 1;
+        }
         return 0;
     }
 
