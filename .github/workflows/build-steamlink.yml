@@ -30,13 +30,16 @@ jobs:
         with:
           submodules: 'recursive'
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Checkout Steam Link SDK
         uses: actions/checkout@v5
         with:
           repository: ValveSoftware/steamlink-sdk
+          ref: 62b4d098d1472c3534dd098ca2a0e0e10712f1c6
           path: steamlink-sdk
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Resolve artifact version
         shell: bash

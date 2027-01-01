@@ -15,9 +15,7 @@ on:
         default: false
 
 permissions:
-  contents: write
-  packages: write
-  actions: read
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -32,9 +30,8 @@ jobs:
     # 只装 Qt、不构建，和四个 build 并行跑。
     runs-on: ubuntu-latest
 
-    # 这个 job 会执行 PR 版本里的 scripts/qmllint-check.sh。顶层 permissions 给的是
-    # contents: write，这里收回到只读，并且不把 checkout 的 token 写进本地 git 配置 ——
-    # 否则 PR 作者改一行脚本就能拿着仓库的写权限跑任意命令。
+    # 这个 job 会执行 PR 版本里的 scripts/qmllint-check.sh。保持只读权限并且不把
+    # checkout 的 token 写进本地 git 配置，防止 PR 脚本借机提权。
     permissions:
       contents: read
 
@@ -45,7 +42,7 @@ jobs:
         persist-credentials: false
 
     - name: Install Qt
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: '6.11.1'
         modules: 'qtmultimedia qtimageformats'
@@ -232,6 +229,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     # 子模块浅克隆：默认的 recursive 克隆会拉每个子模块的完整历史。
     - name: Checkout Windows submodules
@@ -289,6 +288,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Fetch test dependencies
       run: git submodule update --init --recursive --depth 1 --jobs 4 moonlight-common-c/moonlight-common-c third-party/AMF
@@ -411,6 +412,8 @@ jobs:
 
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Download both MSIs
       uses: actions/download-artifact@v4
@@ -485,6 +488,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+        persist-credentials: false
 
     # 主仓库保留完整历史：build-appimage.sh 用 git describe 推导版本号。
     # 子模块浅克隆；AMF 仅 Windows 使用（app.pro 里 win32:!winrt），排除。
@@ -498,7 +502,7 @@ jobs:
         echo "CI_VERSION=$VERSION" >> $GITHUB_ENV
 
     - name: Install Qt 6.11.1
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
       with:
         version: '6.11.1'
         host: ${{ matrix.qt_host }}
@@ -551,10 +555,15 @@ jobs:
         # 所以 vulkan-sdk 这条路只有 x86_64 能走，arm64 用发行版的 loader，
         # 头文件和 glslang 在下一步单独编。
         if [[ "${{ matrix.arch }}" == "x86_64" ]]; then
-          wget -qO - https://packages.lunarg.com/lunarg-signing-key-pub.asc | sudo apt-key add -
+          sudo install -d -m 0755 /usr/share/keyrings
+          curl -fsSL https://packages.lunarg.com/lunarg-signing-key-pub.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/lunarg-archive-keyring.gpg
           # 1.4.313 只有 jammy/noble 的 list(focal 已停发);矩阵里 LunarG 只在
           # 22.04 上消费,固定用 jammy 的
-          sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-1.4.313-jammy.list https://packages.lunarg.com/vulkan/1.4.313/lunarg-vulkan-1.4.313-jammy.list
+          curl -fsSL https://packages.lunarg.com/vulkan/1.4.313/lunarg-vulkan-1.4.313-jammy.list \
+            | sed -E -e 's|^deb \[([^]]+)\]|deb [\1 signed-by=/usr/share/keyrings/lunarg-archive-keyring.gpg]|' \
+                     -e 's|^deb ([^[])|deb [signed-by=/usr/share/keyrings/lunarg-archive-keyring.gpg] \1|' \
+            | sudo tee /etc/apt/sources.list.d/lunarg-vulkan-1.4.313-jammy.list >/dev/null
         fi
         sudo apt update || true
         sudo apt install -y \
@@ -588,7 +597,7 @@ jobs:
         if [[ $UBUNTU_RELEASE == "24.04" ]]; then
           sudo apt install -y meson
         else
-          sudo pip3 install meson
+          sudo pip3 install meson==1.7.0
         fi
 
         if [[ $UBUNTU_RELEASE == "22.04" ]]; then
@@ -837,30 +846,57 @@ jobs:
       run: ccache --show-stats
 
     - name: Install linuxdeploy
+      env:
+        TARGET_ARCH: ${{ matrix.arch }}
       run: |
-        mkdir -p $HOME/bin
+        mkdir -p "$HOME/bin"
+        case "$TARGET_ARCH" in
+          x86_64)
+            linuxdeploy_sha256=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+            plugin_qt_sha256=cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617
+            ;;
+          aarch64)
+            linuxdeploy_sha256=620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff
+            plugin_qt_sha256=d5b5a9020065cefda8c7af7c9500f686b23640eac50c88201a81752c6ee2e49c
+            ;;
+          *)
+            echo "Unsupported architecture: $TARGET_ARCH" >&2
+            exit 1
+            ;;
+        esac
         # 文件名要和 build-appimage.sh 里的 linuxdeploy-$(uname -m).AppImage 对得上：
         # uname -m 在两台 runner 上分别是 x86_64 / aarch64，正好是上游的资产名。
-        wget -O $HOME/bin/linuxdeploy-${{ matrix.arch }}.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.arch }}.AppImage
-        wget -O $HOME/bin/linuxdeploy-plugin-qt-${{ matrix.arch }}.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${{ matrix.arch }}.AppImage
-        chmod a+x $HOME/bin/linuxdeploy*.AppImage
+        curl -fsSL --retry 3 -o "$HOME/bin/linuxdeploy-${TARGET_ARCH}.AppImage" \
+          "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-${TARGET_ARCH}.AppImage"
+        curl -fsSL --retry 3 -o "$HOME/bin/linuxdeploy-plugin-qt-${TARGET_ARCH}.AppImage" \
+          "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${TARGET_ARCH}.AppImage"
+        printf '%s  %s\n%s  %s\n' \
+          "$linuxdeploy_sha256" "$HOME/bin/linuxdeploy-${TARGET_ARCH}.AppImage" \
+          "$plugin_qt_sha256" "$HOME/bin/linuxdeploy-plugin-qt-${TARGET_ARCH}.AppImage" \
+          | sha256sum --check -
+        chmod a+x "$HOME/bin"/linuxdeploy*.AppImage
 
     - name: Prepare AppImage runtime
       env:
         GH_TOKEN: ${{ github.token }}
+        TARGET_ARCH: ${{ matrix.arch }}
         RUNTIME_NAME: runtime-${{ matrix.arch }}
       run: |
+        case "$TARGET_ARCH" in
+          x86_64) expected_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+          aarch64) expected_sha256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+          *) echo "Unsupported architecture: $TARGET_ARCH" >&2; exit 1 ;;
+        esac
         api=repos/AppImage/type2-runtime/releases
         runtime="$RUNNER_TEMP/$RUNTIME_NAME"
-        asset=$(gh api "$api/tags/continuous" --jq ".assets[] | select(.name == \"$RUNTIME_NAME\") | [.id, .digest] | @tsv")
-        read -r asset_id digest <<< "$asset"
-        [[ "$asset_id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+        asset_id=$(gh api "$api/tags/20251108" --jq ".assets[] | select(.name == \"$RUNTIME_NAME\") | .id")
+        [[ "$asset_id" =~ ^[0-9]+$ ]]
 
         # A fresh asset request avoids reusing an expired signed redirect (HTTP 618).
         for attempt in 1 2 3; do
           request="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt"
           if gh api -H 'Accept: application/octet-stream' "$api/assets/$asset_id?request=$request" > "$runtime" &&
-             printf '%s  %s\n' "${digest#sha256:}" "$runtime" | sha256sum --check -; then
+             printf '%s  %s\n' "$expected_sha256" "$runtime" | sha256sum --check -; then
             echo "LDAI_RUNTIME_FILE=$runtime" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -945,6 +981,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+        persist-credentials: false
 
     # 主仓库保留完整历史：build-steamlink-app.sh 用 git describe 推导版本号。
     # 子模块浅克隆；AMF 仅 Windows 使用，排除。
@@ -960,7 +997,12 @@ jobs:
     # 不缓存 SDK：恢复 1.5GB 缓存与一次浅克隆耗时相当（37s），而按周 key
     # 每周新增一份 1.5GB，曾同时存下 3 份共 4.7GB，挤占全仓库缓存预算。
     - name: Download SteamLink SDK
-      run: git clone --depth=1 https://github.com/ValveSoftware/steamlink-sdk.git "$HOME/steamlink-sdk"
+      run: |
+        mkdir -p "$HOME/steamlink-sdk"
+        git -C "$HOME/steamlink-sdk" init
+        git -C "$HOME/steamlink-sdk" remote add origin https://github.com/ValveSoftware/steamlink-sdk.git
+        git -C "$HOME/steamlink-sdk" fetch --depth=1 origin 62b4d098d1472c3534dd098ca2a0e0e10712f1c6
+        git -C "$HOME/steamlink-sdk" checkout --detach FETCH_HEAD
 
     - name: Get version
       run: |
@@ -982,6 +1024,8 @@ jobs:
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref_type == 'tag')
     needs: [qml-lint, version-tests, pyrowave-tests, cpp-format, build-windows, build-macos, build-linux, build-steamlink]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
     # checkout 必须位于 GITHUB_WORKSPACE 内。仓库与发布产物使用独立子目录，
@@ -990,6 +1034,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         path: manifest-repo
+        persist-credentials: false
 
     - name: Verify existing release before replacing assets
       if: github.event_name == 'workflow_dispatch'
@@ -1005,17 +1050,24 @@ jobs:
         path: release-assets
 
     - name: Upload release assets
-      uses: softprops/action-gh-release@v1
-      with:
-        tag_name: ${{ github.event.release.tag_name || github.ref_name }}
-        files: |
+      env:
+        GH_TOKEN: ${{ secrets.GH_BOT_TOKEN }}
+        RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
+      shell: bash
+      run: |
+        shopt -s globstar nullglob
+        assets=(
           release-assets/**/*.exe
           release-assets/**/*.zip
           release-assets/**/*.dmg
           release-assets/**/*.AppImage
           release-assets/**/*.AppImage.zsync
-      env:
-        GITHUB_TOKEN: ${{ secrets.GH_BOT_TOKEN }}
+        )
+        if [[ ${#assets[@]} -eq 0 ]]; then
+          echo "::error::No release assets found to upload"
+          exit 1
+        fi
+        gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" "${assets[@]}"
 
     - name: Retire superseded macOS installers after an explicit tag rebuild
       if: github.event_name == 'workflow_dispatch' && inputs.publish_release
@@ -1044,13 +1096,15 @@ jobs:
       id: update_manifest
       env:
         GH_TOKEN: ${{ github.token }}
+        EVENT_NAME: ${{ github.event_name }}
         RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
         RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        RELEASE_PUBLISHED_AT: ${{ github.event.release.published_at }}
       run: |
         # 预发布版不出清单，客户端不该被引导去装预发布版。
-        if [[ "${{ github.event_name }}" == "release" ]]; then
+        if [[ "$EVENT_NAME" == "release" ]]; then
           prerelease="$RELEASE_PRERELEASE"
-          published_at="${{ github.event.release.published_at }}"
+          published_at="$RELEASE_PUBLISHED_AT"
         else
           prerelease=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)
           published_at=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json publishedAt --jq .publishedAt)
@@ -1059,17 +1113,15 @@ jobs:
         echo "published_at=$published_at" >> "$GITHUB_OUTPUT"
         echo "publish=$([[ "$prerelease" == "true" ]] && echo false || echo true)" >> "$GITHUB_OUTPUT"
 
-    - name: Load the update manifest signing key
+    - name: Verify update manifest signing key is configured
       if: steps.update_manifest.outputs.publish == 'true'
       env:
         UPDATE_SIGNING_KEY_PEM: ${{ secrets.UPDATE_SIGNING_KEY_PEM }}
       run: |
         if [ -z "${UPDATE_SIGNING_KEY_PEM}" ]; then
-          echo "::error::缺少 Actions secret UPDATE_SIGNING_KEY_PEM，更新清单没有签名。安装包已经上传完，新客户端这次会退回 GitHub API；补上 secret 后重新运行本工作流"
+          echo "::error::缺少 Actions secret UPDATE_SIGNING_KEY_PEM，更新清单没有签名。补上 secret 后重新运行本工作流"
           exit 1
         fi
-        printf '%s' "${UPDATE_SIGNING_KEY_PEM}" > "${RUNNER_TEMP}/qt-update-signing-key.pem"
-        chmod 600 "${RUNNER_TEMP}/qt-update-signing-key.pem"
 
     - name: Confirm the release packages are uploaded and intact
       if: steps.update_manifest.outputs.publish == 'true'
@@ -1094,14 +1146,27 @@ jobs:
 
     - name: Generate and sign the update manifest
       if: steps.update_manifest.outputs.publish == 'true'
+      env:
+        UPDATE_SIGNING_KEY_PEM: ${{ secrets.UPDATE_SIGNING_KEY_PEM }}
+        RELEASE_TAG: ${{ steps.update_manifest.outputs.tag }}
+        PUBLISHED_AT: ${{ steps.update_manifest.outputs.published_at }}
       run: |
+        umask 077
+        KEY_FILE="${RUNNER_TEMP}/qt-update-signing-key.pem"
+        trap 'rm -f "$KEY_FILE"' EXIT
+        printf '%s' "${UPDATE_SIGNING_KEY_PEM}" > "$KEY_FILE"
+        chmod 600 "$KEY_FILE"
         python3 "${GITHUB_WORKSPACE}/manifest-repo/scripts/build-update-manifest.py" build \
-          --tag "${{ steps.update_manifest.outputs.tag }}" \
+          --tag "$RELEASE_TAG" \
           --assets-dir release-assets \
           --repo "${GITHUB_REPOSITORY}" \
-          --signing-key "${RUNNER_TEMP}/qt-update-signing-key.pem" \
-          --published-at "${{ steps.update_manifest.outputs.published_at }}" \
+          --signing-key "$KEY_FILE" \
+          --published-at "$PUBLISHED_AT" \
           --output-dir "${RUNNER_TEMP}/update-manifest"
+
+    - name: Clean up signing key material
+      if: always()
+      run: rm -f "${RUNNER_TEMP}/qt-update-signing-key.pem"
 
     - name: Upload the update manifest last
       if: steps.update_manifest.outputs.publish == 'true'
@@ -1115,12 +1180,14 @@ jobs:
 
     - name: Verify the published update manifest
       if: steps.update_manifest.outputs.publish == 'true'
+      env:
+        RELEASE_TAG: ${{ steps.update_manifest.outputs.tag }}
       run: |
         # 按客户端取清单的公开地址取回来验签，不经过 API，也不带令牌。
         curl --fail --silent --show-error --location \
           --retry 6 --retry-delay 10 --retry-all-errors \
           --output "${RUNNER_TEMP}/published-update-manifest.json" \
-          "https://github.com/${GITHUB_REPOSITORY}/releases/download/${{ steps.update_manifest.outputs.tag }}/moonlight-vplus-update.json"
+          "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/moonlight-vplus-update.json"
         python3 "${GITHUB_WORKSPACE}/manifest-repo/scripts/build-update-manifest.py" verify \
           --manifest "${RUNNER_TEMP}/published-update-manifest.json" \
-          --tag "${{ steps.update_manifest.outputs.tag }}"
+          --tag "$RELEASE_TAG"

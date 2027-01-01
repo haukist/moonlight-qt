@@ -22,9 +22,10 @@ jobs:
         with:
           submodules: 'recursive'
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Install Qt 6.11.1
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: '6.11.1'
           host: linux
@@ -34,15 +35,20 @@ jobs:
 
       - name: Setup environment
         run: |
-          wget -qO - https://packages.lunarg.com/lunarg-signing-key-pub.asc | sudo apt-key add -
-          sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-1.4.313-jammy.list https://packages.lunarg.com/vulkan/1.4.313/lunarg-vulkan-1.4.313-jammy.list
+          sudo install -d -m 0755 /usr/share/keyrings
+          curl -fsSL https://packages.lunarg.com/lunarg-signing-key-pub.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/lunarg-archive-keyring.gpg
+          curl -fsSL https://packages.lunarg.com/vulkan/1.4.313/lunarg-vulkan-1.4.313-jammy.list \
+            | sed -E -e 's|^deb \[([^]]+)\]|deb [\1 signed-by=/usr/share/keyrings/lunarg-archive-keyring.gpg]|' \
+                     -e 's|^deb ([^[])|deb [signed-by=/usr/share/keyrings/lunarg-archive-keyring.gpg] \1|' \
+            | sudo tee /etc/apt/sources.list.d/lunarg-vulkan-1.4.313-jammy.list >/dev/null
           sudo apt update
           sudo apt install -y python3-pip nasm libgbm-dev libdrm-dev libfreetype-dev libasound2-dev \
             libdbus-1-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libglu1-mesa-dev libibus-1.0-dev libpulse-dev libudev-dev libx11-dev libxcursor-dev \
             libxext-dev libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev libxss-dev libxt-dev libxv-dev libxxf86vm-dev libxcb-dri3-dev libx11-xcb-dev \
             libxfixes-dev libxtst-dev libwayland-dev wayland-protocols libopus-dev libvdpau-dev libgl-dev libpipewire-0.3-dev liburing-dev vulkan-sdk cmake \
             libxcb-cursor0 libxcb-keysyms1 libxcb-image0 libxcb-icccm4 libxcb-xkb1 libxcb-render-util0 libxcb-xinerama0 libxkbcommon-x11-0
-          sudo pip3 install meson
+          sudo pip3 install meson==1.7.0
           mkdir -p dep_root/{bin,include,lib}
           echo "DEP_ROOT=$PWD/dep_root" >> "${GITHUB_ENV}"
           echo "$PWD/dep_root/bin" >> "${GITHUB_PATH}"
@@ -178,8 +184,14 @@ jobs:
       - name: Install linuxdeploy
         working-directory: dep_root/bin
         run: |
-          wget https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-          wget https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          curl -fsSL --retry 3 -o linuxdeploy-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          curl -fsSL --retry 3 -o linuxdeploy-plugin-qt-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          cat <<'EOF' | sha256sum --check -
+          c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy-x86_64.AppImage
+          cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617  linuxdeploy-plugin-qt-x86_64.AppImage
+          EOF
           chmod +x linuxdeploy*.AppImage
 
       - name: Build Binaries
